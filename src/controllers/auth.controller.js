@@ -134,7 +134,7 @@ const discountService = require('../services/discount.service');
     },
 
     // sendOTP — TEST USERS ONLY. No SMS is sent; caller knows the hardcoded
-    // OTP (201807). Real tenants must use Google auth.
+    // OTP (set in .env). Real tenants must use Google auth.
     sendOTP: async (req, res) => {
         try {
             const { phone } = req.body;
@@ -151,7 +151,7 @@ const discountService = require('../services/discount.service');
                 });
             }
 
-            // Test path: no SMS sent, caller uses hardcoded OTP 201807
+            // Test path: no SMS sent, caller uses demo code from .env
             return res.json({ success: true, message: 'OTP sent successfully' });
         } catch (error) {
             console.error('Send OTP error:', error);
@@ -160,7 +160,7 @@ const discountService = require('../services/discount.service');
     },
 
     // verifyOTP — TEST USERS ONLY. Checks TEST_MOBILES list and hardcoded
-    // OTP 201807. No database OTP records, no rate limiting — this path
+    // the demo code. No database OTP records, no rate limiting — this path
     // exists purely to let internal test accounts log in during development.
     verifyOTP: async (req, res) => {
         try {
@@ -178,7 +178,13 @@ const discountService = require('../services/discount.service');
                 });
             }
 
-            if (otp !== '201807') {
+            // Demo login code lives only in the server's .env (DEMO_LOGIN_CODE, 6 digits).
+            // If it is not set, demo login stays closed.
+            const demoCode = process.env.DEMO_LOGIN_CODE;
+            const given = String(otp);
+            const codeOk = !!demoCode && given.length === demoCode.length &&
+                require('crypto').timingSafeEqual(Buffer.from(given), Buffer.from(demoCode));
+            if (!codeOk) {
                 return res.status(400).json({ success: false, message: 'Invalid OTP' });
             }
 
