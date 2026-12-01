@@ -226,7 +226,15 @@ app.use(compression());
 // preflight that sendBeacon isn't able to perform. text/plain is
 // CORS-simple, so the beacon can actually deliver it; this just tells the
 // JSON parser to also look at that content type.
-app.use(express.json({ limit: '10mb', type: ['application/json', 'text/plain'] }));
+app.use(express.json({
+    limit: '10mb',
+    type: ['application/json', 'text/plain'],
+    // Webhook signatures are computed over the EXACT bytes the gateway sent.
+    // Keep them: after JSON parsing, re-serialising the body changes whitespace/key order.
+    verify: (req, res, buf) => {
+        if (req.originalUrl && req.originalUrl.startsWith('/api/webhooks/')) req.rawBody = buf;
+    },
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Serve uploaded images
@@ -407,7 +415,7 @@ app.post('/api/webhooks/store-payment/:storeId', express.raw({ type: 'applicatio
             [storeId]
         );
 
-        const rawBody = req.body.toString();
+        const rawBody = req.rawBody ? req.rawBody.toString('utf8') : req.body.toString();
         const event = JSON.parse(rawBody);
 
         // ── SECURITY: Verify Cashfree webhook signature (SEC-WEBHOOK-STORE) ────
