@@ -123,6 +123,24 @@ const authLimiter = rateLimit({
     keyGenerator: (req) => `auth:${req.ip}:${req.body?.phone || ''}`,
 });
 
+// OTP / demo-code verification: 10 tries per IP+phone, and 30 per phone from ALL IPs combined
+const otpVerifyLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { success: false, error: 'Too many attempts, please try again in 15 minutes.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `otpv:${req.ip}:${req.body?.phone || ''}`,
+});
+const otpPhoneLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: { success: false, error: 'Too many attempts for this number, please try again later.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `otpphone:${req.body?.phone || ''}`,
+});
+
 // Store admin login — keyed by IP+subdomain so the attacker's IP burns, not the victim's
 const storeAdminLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -301,8 +319,8 @@ app.get('/', (req, res) => {
 });
 
 // API Routes
-app.use('/api/auth/send-otp', authLimiter);
-app.use('/api/auth/verify-otp', authLimiter);
+app.use('/api/auth/otp/send', authLimiter);
+app.use('/api/auth/otp/verify', otpVerifyLimiter, otpPhoneLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/auth', require('./routes/googleAuth.routes'));
 app.use('/api/auth/gmail-notify', require('./routes/gmailAuth.routes'));
