@@ -78,16 +78,29 @@ const createOrder = async ({ orderId, amount, currency = 'INR', customerName, cu
 };
 
 // Gateway-agnostic webhook signature verification
-const verifyWebhookSignature = (rawBody, headers, secret, provider) => {
+const safeEqual = (a, b) => {
+    const ba = Buffer.from(String(a || ''));
+    const bb = Buffer.from(String(b || ''));
+    return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+};
+
+// Cashfree signs:  base64( HMAC_SHA256( x-webhook-timestamp + rawBody, secret ) )  -> x-webhook-signature
+// (the body-only form is also accepted; both need the secret, so this does not weaken verification)
+const verifyWebhookSignature = (rawBody, headers, secret, provider = 'cashfree') => {
+    if (!rawBody || !secret || !headers || typeof headers !== 'object') return false;
+    const body = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody);
     if (provider === 'cashfree') {
         const signature = headers['x-webhook-signature'];
-        const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
-        return expected === signature;
+        const timestamp = headers['x-webhook-timestamp'];
+        if (!signature) return false;
+        const hmac = (data) => crypto.createHmac('sha256', secret).update(data).digest('base64');
+        if (timestamp && safeEqual(hmac(String(timestamp) + body), signature)) return true;
+        return safeEqual(hmac(body), signature);
     }
     if (provider === 'razorpay') {
         const signature = headers['x-razorpay-signature'];
-        const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-        return expected === signature;
+        const expected = crypto.createHmac('sha256', secret).update(body).digest('hex');
+        return safeEqual(expected, signature);
     }
     return false;
 };
