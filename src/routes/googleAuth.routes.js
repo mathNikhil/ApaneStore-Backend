@@ -83,6 +83,13 @@ router.post('/google', async (req, res) => {
 // This prevents phone-takeover: an attacker cannot claim another user's phone
 // by supplying a forged googleId in the request body.
 router.post('/google/link-phone', async (req, res) => {
+    // DISABLED: this endpoint never proved the caller owns the phone number (no OTP), and it
+    // overwrote the owner's linked Google account. Anyone who knew a phone number could take
+    // over that tenant. Linking an old phone-only account is now done by support in the database.
+    return res.status(403).json({
+        success: false,
+        error: 'Linking an account by phone number is disabled. Please contact AapnaEstore support.'
+    });
     try {
         const { credential, phone } = req.body;
         if (!credential || !phone) return res.status(400).json({ success: false, error: 'Missing fields' });
