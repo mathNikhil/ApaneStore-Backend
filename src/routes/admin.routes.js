@@ -34,6 +34,7 @@ router.post('/logout', authenticateAdmin, AdminAuthController.logout);
 router.get('/tenants', authenticateAdmin, AdminTenantController.getAll);
 router.get('/tenants/:id', authenticateAdmin, AdminTenantController.getById);
 router.put('/tenants/:id/toggle', authenticateAdmin, AdminTenantController.toggleStatus);
+router.put('/tenants/:id/demo', authenticateAdmin, AdminTenantController.setDemo);
 router.delete('/tenants/:id', authenticateAdmin, AdminTenantController.delete);
 
 // Store Management
