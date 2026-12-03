@@ -523,6 +523,7 @@ const runColumnMigrations = async () => {
         `ALTER TABLE customers ADD COLUMN IF NOT EXISTS facebook_id TEXT`,
         `ALTER TABLE customers ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(20) DEFAULT 'otp'`,
         `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(20) DEFAULT 'otp'`,
+        `ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false`,
         // ── Cart Recovery ─────────────────────────────────────────────────────
         `ALTER TABLE stores ADD COLUMN IF NOT EXISTS cart_recovery_config JSONB DEFAULT '{}'`,
         `CREATE TABLE IF NOT EXISTS customer_carts (
