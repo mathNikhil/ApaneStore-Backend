@@ -17,6 +17,7 @@ class AdminTenantController {
                     status,
                     store_count,
                     is_verified,
+                    is_demo,
                     created_at
                  FROM tenants
                  WHERE (business_type IS NULL OR business_type != 'admin')
@@ -173,6 +174,32 @@ class AdminTenantController {
     }
 
     // Delete tenant (Soft delete - sets deleted_at, preserves revenue data)
+    // Mark / unmark a tenant as a DEMO tenant. Demo tenants publish stores without payment.
+    // Only a super admin can change this (route is behind authenticateAdmin).
+    static async setDemo(req, res) {
+        try {
+            const id = parseInt(req.params.id, 10);
+            const { isDemo } = req.body || {};
+            if (!Number.isInteger(id) || typeof isDemo !== 'boolean') {
+                return res.status(400).json({ success: false, error: 'tenant id and isDemo (true/false) are required' });
+            }
+            const result = await pool.query(
+                `UPDATE tenants SET is_demo = $1, updated_at = NOW()
+                 WHERE id = $2 AND (business_type IS NULL OR business_type != 'admin') AND deleted_at IS NULL
+                 RETURNING id, company_name, is_demo`,
+                [isDemo, id]
+            );
+            if (result.rows.length === 0) {
+                return res.status(404).json({ success: false, error: 'Tenant not found' });
+            }
+            logger.info(`Demo flag for tenant ${id} (${result.rows[0].company_name}) set to ${isDemo} by super admin`);
+            res.status(200).json({ success: true, data: result.rows[0] });
+        } catch (error) {
+            logger.error('❌ Set demo flag error:', error);
+            res.status(500).json({ success: false, error: 'Failed to update demo flag' });
+        }
+    }
+
     static async delete(req, res) {
         try {
             const { id } = req.params;
