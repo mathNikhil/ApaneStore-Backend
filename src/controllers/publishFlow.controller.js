@@ -137,10 +137,12 @@ const PublishFlowController = {
 
             const domainConfigResult  = await pool.query('SELECT * FROM store_domain_config WHERE store_id = $1', [id]);
             const subscriptionResult  = await pool.query('SELECT * FROM store_subscriptions WHERE store_id = $1', [id]);
+            const demoResult          = await pool.query('SELECT is_demo FROM tenants WHERE id = $1', [tenantId]);
 
             res.json({
                 success: true,
                 data: {
+                    isDemoTenant: demoResult.rows[0]?.is_demo === true,
                     store:        storeCheck.rows[0],
                     domainConfig: domainConfigResult.rows[0] || null,
                     subscription: subscriptionResult.rows[0] || null,
@@ -312,11 +314,10 @@ const PublishFlowController = {
                 return res.status(404).json({ success: false, error: 'Store not found' });
             }
 
-            // Test tenant bypass
-            const tenantResult = await pool.query('SELECT mobile FROM tenants WHERE id = $1', [tenantId]);
-            const tenantMobile = tenantResult.rows[0]?.mobile;
-            if (cashfreeService.isTestTenant(tenantMobile)) {
-                logger.info(`✅ Test tenant ${tenantMobile} — bypassing payment`);
+            // Demo tenant bypass: decided ONLY by the is_demo flag, which only a super admin can set
+            const tenantResult = await pool.query('SELECT is_demo FROM tenants WHERE id = $1', [tenantId]);
+            if (tenantResult.rows[0]?.is_demo === true) {
+                logger.info(`✅ Demo tenant ${tenantId} — bypassing payment`);
                 return await PublishFlowController._publishStoreDirectly(id, tenantId, billingCycle, paymentMethod, termsAccepted, req, res);
             }
 
