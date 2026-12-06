@@ -44,6 +44,9 @@ const syncInventory = async (storeId) => {
                 const sizes = variation.sizes?.length > 0 ? variation.sizes : [{ id: `${variation.id}_default`, size: '', unit: '' }];
                 for (const size of sizes) {
                     const sizeLabel = size.size ? `${size.size} ${size.unit||''}`.trim() : 'Default';
+                    const upStockN = parseInt(size.inStock, 10);
+                    const upStamp = Number.isFinite(upStockN) && Number(size.stockSetAt) > 0 ? Number(size.stockSetAt) : null;
+                    const upStock = Number.isFinite(upStockN) ? Math.max(0, upStockN) : 0;
                     // Only update existing row if it has _default size_id (placeholder)
                     const existing = await pool.query(
                         'SELECT id, size_id FROM inventory WHERE store_id=$1 AND product_id=$2 AND variation_id=$3 AND size_id=$4 LIMIT 1',
@@ -53,22 +56,29 @@ const syncInventory = async (storeId) => {
                         // Replace _default placeholder with real size_id
                         await pool.query(`
                             UPDATE inventory SET size_id=$1, size_label=$2, price=$3, image_url=$4,
-                                product_name=$5, variation_name=$6, category_name=$7, is_archived=FALSE, updated_at=NOW()
+                                product_name=$5, variation_name=$6, category_name=$7, is_archived=FALSE, updated_at=NOW(),
+                                stock_quantity = CASE WHEN $10::bigint IS NOT NULL THEN $11 ELSE stock_quantity END,
+                                stock_import_at = COALESCE($10::bigint, stock_import_at)
                             WHERE store_id=$8 AND id=$9
                         `, [String(size.id), sizeLabel, parseFloat(size.price)||0, variantImage,
                             product.name||'Unnamed', variation.name||'Default', category.name||'',
-                            storeId, existing.rows[0].id]);
+                            storeId, existing.rows[0].id, upStamp, upStock]);
                     } else {
                         await pool.query(`
-                            INSERT INTO inventory (store_id, product_id, variation_id, size_id, product_name, variation_name, size_label, price, image_url, category_name)
-                            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                            INSERT INTO inventory (store_id, product_id, variation_id, size_id, product_name, variation_name, size_label, price, image_url, category_name, stock_quantity, stock_import_at)
+                            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
                             ON CONFLICT (store_id, product_id, variation_id, size_id)
                             DO UPDATE SET product_name=EXCLUDED.product_name, variation_name=EXCLUDED.variation_name,
                                 size_label=EXCLUDED.size_label, price=EXCLUDED.price, image_url=EXCLUDED.image_url,
-                                category_name=EXCLUDED.category_name, is_archived=FALSE, updated_at=NOW()
+                                category_name=EXCLUDED.category_name, is_archived=FALSE, updated_at=NOW(),
+                                -- stock from a Step 2 upload applies once per upload (stamp must be newer)
+                                stock_quantity = CASE WHEN $12::bigint IS NOT NULL AND (inventory.stock_import_at IS NULL OR inventory.stock_import_at < $12::bigint)
+                                                      THEN $11 ELSE inventory.stock_quantity END,
+                                stock_import_at = CASE WHEN $12::bigint IS NOT NULL AND (inventory.stock_import_at IS NULL OR inventory.stock_import_at < $12::bigint)
+                                                      THEN $12::bigint ELSE inventory.stock_import_at END
                         `, [storeId, String(product.id), String(variation.id), String(size.id),
                             product.name||'Unnamed', variation.name||'Default', sizeLabel,
-                            parseFloat(size.price)||0, variantImage, category.name||'']);
+                            parseFloat(size.price)||0, variantImage, category.name||'', upStock, upStamp]);
                     }
                 }
             }
