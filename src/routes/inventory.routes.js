@@ -120,6 +120,22 @@ router.post('/sync-csv', authenticate, async (req, res) => {
     }
 });
 
+// Bulk delete from Step 2: one call for many products. Tenant must own the store.
+router.post('/delete-products', authenticate, async (req, res) => {
+    try {
+        const { storeId } = req.params;
+        const ids = Array.isArray(req.body.productIds) ? req.body.productIds.map(String).slice(0, 5000) : [];
+        if (!ids.length) return res.status(400).json({ success: false, error: 'No products given' });
+        const own = await pool.query('SELECT 1 FROM stores WHERE id=$1 AND tenant_id=$2', [storeId, req.tenantId]);
+        if (!own.rows.length) return res.status(403).json({ success: false, error: 'Not your store' });
+        const r = await pool.query(
+            'UPDATE inventory SET is_archived=TRUE, updated_at=NOW() WHERE store_id=$1 AND product_id = ANY($2::text[]) AND is_archived=FALSE',
+            [storeId, ids]
+        );
+        res.json({ success: true, archived: r.rowCount });
+    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
 // Save tally/account name for inventory row
 router.patch('/:inventoryId/tally-name', storeAdminAuth, async (req, res) => {
     try {
@@ -134,4 +150,3 @@ router.patch('/:inventoryId/tally-name', storeAdminAuth, async (req, res) => {
 });
 
 module.exports = router;
-
