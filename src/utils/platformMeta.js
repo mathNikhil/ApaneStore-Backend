@@ -1,5 +1,6 @@
 const fs = require('fs');
 const pool = require('../config/database');
+const guides = require('./guides');
 
 const BASE = 'https://aapnaestore.com';
 const HOSTS = new Set(['aapnaestore.com', 'www.aapnaestore.com', 'app.aapnaestore.com', 'dev.aapnaestore.com']);
@@ -35,7 +36,9 @@ exports.meta = async (req, res, next) => {
         if (path.length > 1) path = path.replace(/\/+$/, '');
 
         const s = await loadSettings();
-        const page = (Array.isArray(s.pages) ? s.pages : []).find(p => p && p.path === path);
+        // /guides/<slug>: content comes from src/utils/guide-*.json (same blocks the React page renders)
+        const guide = path.startsWith('/guides/') ? guides.get(path.slice('/guides/'.length)) : null;
+        const page = guide ? { title: guide.title, description: guide.description } : (Array.isArray(s.pages) ? s.pages : []).find(p => p && p.path === path);
         const isHome = path === '/';
         const indexable = !NOINDEX_HOSTS.has(host) && (isHome || (page && !page.noindex));
         const src = page || {};
@@ -49,8 +52,29 @@ exports.meta = async (req, res, next) => {
         const shareUrl = isHome && /^https:\/\//i.test(s.marketingUrl || '') ? esc(s.marketingUrl) : canonical;
 
         let content = '';
-        if (page && page.h1) content += `<h1>${esc(clip(page.h1, 150))}</h1>`;
-        if (page && page.body) content += clip(page.body, 6000).split(/\n{2,}/).map(t => `<p>${esc(t)}</p>`).join('');
+        if (guide) {
+            content = `<h1>${esc(clip(guide.h1, 150))}</h1>` + guides.blocksToHtml(guide.blocks);
+        } else {
+            if (page && page.h1) content += `<h1>${esc(clip(page.h1, 150))}</h1>`;
+            if (page && page.body) content += clip(page.body, 6000).split(/\n{2,}/).map(t => `<p>${esc(t)}</p>`).join('');
+        }
+
+        // Structured data: only facts that are true and visible/known. JSON is escaped so it can't break out of <script>.
+        const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
+        let jsonLd = '';
+        if (indexable && guide) {
+            jsonLd = ld({
+                '@context': 'https://schema.org', '@type': 'Article',
+                headline: guide.title, description: guide.description,
+                datePublished: guide.published, dateModified: guide.updated || guide.published,
+                mainEntityOfPage: canonical,
+                author: { '@type': 'Organization', name: siteName, url: BASE },
+                publisher: { '@type': 'Organization', name: siteName, url: BASE }
+            });
+        } else if (indexable && isHome) {
+            jsonLd = ld({ '@context': 'https://schema.org', '@type': 'Organization', name: siteName, url: BASE, description: clip(s.description || '', 200) })
+                   + ld({ '@context': 'https://schema.org', '@type': 'WebSite', name: siteName, url: BASE });
+        }
 
         let html = fs.readFileSync(INDEX_FILE, 'utf8');
         html = html.replace(/<meta\s+(?:name|property)="(?:description|keywords|og:[^"]*|twitter:[^"]*|robots)"[^>]*>\s*/gi, '');
@@ -70,7 +94,7 @@ exports.meta = async (req, res, next) => {
     <meta name="twitter:title" content="${title}">
     <meta name="twitter:description" content="${ogDesc}">
     <meta name="twitter:image" content="${img}">
-    ${indexable ? `<link rel="canonical" href="${canonical}">` : ''}`;
+    ${indexable ? `<link rel="canonical" href="${canonical}">` : ''}${jsonLd}`;
 
         html = html.replace(/<title>[^<]*<\/title>/, () => tags);
         if (content) html = html.replace(/<div id="root">\s*<\/div>/, () => `<div id="root"><main>${content}</main></div>`);
@@ -90,7 +114,8 @@ exports.sitemap = async (req, res) => {
     try {
         const s = await loadSettings();
         const paths = ['/', ...(Array.isArray(s.pages) ? s.pages : [])
-            .filter(p => p && p.path && p.path !== '/' && !p.noindex).map(p => p.path)];
+            .filter(p => p && p.path && p.path !== '/' && !p.noindex).map(p => p.path),
+            ...guides.list().map(g => '/guides/' + g.slug)];
         const urls = paths.map(p => `  <url><loc>${esc(BASE + (p === '/' ? '' : p))}</loc></url>`).join('\n');
         res.setHeader('Content-Type', 'application/xml; charset=utf-8');
         res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`);
