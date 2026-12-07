@@ -3,6 +3,9 @@ const pool = require('../config/database');
 const logger = require('../config/logger');
 const { generateSlug } = require('../utils/slug');
 
+// Product-list layouts a store may choose. Anything else falls back to classic.
+const LISTING_LAYOUTS = ['classic', 'bento', 'quickorder', 'marketplace', 'split'];
+
 class StoreController {
     // Create a new store
     static async create(req, res) {
@@ -22,6 +25,7 @@ class StoreController {
                 enableProductSearch,
                 categoryImageShape,
                 categoryImageSize,
+                listingLayout,
                 autoSlideProductImages,
                 addToCartLabel,
                 cartSettings,
@@ -63,7 +67,7 @@ class StoreController {
 
             const config = {
                 brand: { storeName, tagline, logoUrl, bannerUrl, brandColors, fonts, baseFontSize },
-                products: { categories, banner: productBanner, enableImageZoom, enableProductSearch, categoryImageShape, categoryImageSize, autoSlideProductImages, addToCartLabel },
+                products: { categories, banner: productBanner, enableImageZoom, enableProductSearch, categoryImageShape, categoryImageSize, listingLayout: LISTING_LAYOUTS.includes(listingLayout) ? listingLayout : 'classic', autoSlideProductImages, addToCartLabel },
                 cart: cartSettings,
                 payment: paymentSettings,
                 address: addressSettings,
@@ -121,6 +125,7 @@ class StoreController {
                 enableProductSearch,
                 categoryImageShape,
                 categoryImageSize,
+                listingLayout,
                 autoSlideProductImages,
                 addToCartLabel,
                 bookingSettings,
@@ -253,6 +258,7 @@ class StoreController {
                     categoryImageShape: categoryImageShape !== undefined ? categoryImageShape : existingProducts.categoryImageShape,
                     addToCartLabel: addToCartLabel !== undefined ? addToCartLabel : existingProducts.addToCartLabel,
                     categoryImageSize: categoryImageSize !== undefined ? categoryImageSize : existingProducts.categoryImageSize,
+                    listingLayout: listingLayout !== undefined ? (LISTING_LAYOUTS.includes(listingLayout) ? listingLayout : (existingProducts.listingLayout || 'classic')) : existingProducts.listingLayout,
                     autoSlideProductImages: autoSlideProductImages !== undefined ? autoSlideProductImages : existingProducts.autoSlideProductImages,
                 },
                 booking: bookingSettings !== undefined ? { ...(existingConfig.booking || {}), ...bookingSettings } : existingConfig.booking,
