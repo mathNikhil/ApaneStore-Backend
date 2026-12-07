@@ -5,6 +5,7 @@ const {
   default: makeWASocket,
   DisconnectReason,
   useMultiFileAuthState,
+  fetchLatestBaileysVersion,
 } = require('@whiskeysockets/baileys');
 const qrcode   = require('qrcode');
 const path     = require('path');
@@ -25,6 +26,24 @@ const qrCache = new Map();
 // One pending reconnect timer and one retry counter per store
 const reconnectTimers = new Map();
 const retryCount = new Map();
+
+// WhatsApp rejects clients that announce an old WhatsApp-Web version (error 405).
+// The version bundled in the installed Baileys goes stale, so we ask for the current one
+// (cached 6h). If the lookup fails we use a known-good version, never the stale bundled one.
+const FALLBACK_WA_VERSION = [2, 3000, 1057620564];
+let waVersionCache = null; // { version, at }
+async function getWaVersion() {
+  if (waVersionCache && Date.now() - waVersionCache.at < 6 * 3600 * 1000) return waVersionCache.version;
+  let version = null;
+  try {
+    const r = await fetchLatestBaileysVersion();
+    if (r && r.isLatest && Array.isArray(r.version) && r.version.length === 3) version = r.version;
+  } catch (_) { /* fall through to fallback */ }
+  if (!version) version = FALLBACK_WA_VERSION;
+  waVersionCache = { version, at: Date.now() };
+  console.log(`[WA-Session] Using WhatsApp Web version ${version.join('.')}`);
+  return version;
+}
 
 // Fully release a socket: stop its listeners and close its connection.
 // Without this, every reconnect left a dead socket (timers, buffers) in memory.
@@ -54,8 +73,10 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
   try { fs.chmodSync(sessionPath, 0o700); } catch (_) { /* non-fatal */ }
   const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
 
+  const waVersion = await getWaVersion();
   const sock = makeWASocket({
     auth: state,
+    version: waVersion,
     printQRInTerminal: false,
     browser: ['AapnaEstore', 'Chrome', '24.0'],
     connectTimeoutMs: 20000,
