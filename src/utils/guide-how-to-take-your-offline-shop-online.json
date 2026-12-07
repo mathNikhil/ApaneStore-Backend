@@ -1,0 +1,78 @@
+{
+  "slug": "how-to-take-your-offline-shop-online",
+  "title": "How to Take Your Offline Shop Online in India (Step by Step)",
+  "description": "A practical, no-code guide for Indian shop owners: photos, UPI payments, delivery, WhatsApp and getting your first online orders. Start with a free trial.",
+  "h1": "How to take your offline shop online in India",
+  "published": "2026-12-07",
+  "updated": "2026-12-07",
+  "blocks": [
+    { "type": "p", "text": "You already have a shop, regular customers and stock on the shelf. Taking it online doesn't mean starting over. It means giving the same customers one more way to order from you, and giving new people a way to find you. This guide goes step by step, and you don't need to write any code." },
+
+    { "type": "h2", "text": "1. Start with your best 20 products, not all 500" },
+    { "type": "p", "text": "The biggest mistake shop owners make is trying to upload everything on day one. They run out of energy around product 40 and the store goes live half empty. Pick the 20 items that sell the most or earn the most. Put those online first. Add more every week." },
+
+    { "type": "h2", "text": "2. Take proper photos" },
+    { "type": "p", "text": "Customers can't touch your product, so the photo does the selling. Use daylight, a plain background and your phone. One clear front photo and one close-up is enough to begin. Don't copy photos from other websites. They belong to someone else, and customers can tell." },
+
+    { "type": "h2", "text": "3. Write down the basics for every product" },
+    { "type": "ul", "items": [
+      "The name, in plain words your customers actually use",
+      "The final price, with no surprises at checkout",
+      "Sizes, colours or other options",
+      "How many pieces you have in stock",
+      "One or two lines on what it is and who it is for"
+    ] },
+
+    { "type": "h2", "text": "4. Decide how customers will pay" },
+    { "type": "p", "text": "Most customers in India are comfortable paying by UPI, and AapnaEstore lets you use your own UPI. Decide early whether you will also take cash on delivery. COD can bring more orders, but in many shops those orders also come back more often than prepaid ones. A lot of small shops start with UPI only and add COD later if they need it." },
+
+    { "type": "h2", "text": "5. Sort out delivery before the first order" },
+    { "type": "p", "text": "Decide which areas you will deliver to and what you will charge. If most of your customers live near you, delivering yourself or through a local rider may be enough. For orders across the city or the country you will need a courier. Write down the delivery charge and how long it takes, and show it on the store so nobody is surprised." },
+
+    { "type": "h2", "text": "6. Build the store" },
+    { "type": "p", "text": "This is the part people expect to be hard. On AapnaEstore you choose a layout, add your products, and set your colours and logo. There is no code involved. You can sell products or services, so a salon or a repair shop can list what it offers the same way a garment shop lists clothes." },
+    { "type": "p", "text": "You can start with a free trial, and you don't pay anything during the trial. When you are ready to go live, you pay a publishing fee. Current plans and prices are on the [pricing page](/profile/pricing)." },
+
+    { "type": "h2", "text": "7. What about commission?" },
+    { "type": "p", "text": "AapnaEstore does not charge commission on your orders. You pay the publishing fee, not a cut of each sale." },
+
+    { "type": "h2", "text": "8. Use your own WhatsApp number" },
+    { "type": "p", "text": "Most of your customers already talk to you on WhatsApp. AapnaEstore lets you use your own WhatsApp number, so your customers keep hearing from the number they already know." },
+
+    { "type": "h2", "text": "9. Run your shop and your store together" },
+    { "type": "p", "text": "Many owners end up with two sets of records: what is on the shelf and what is on the website. AapnaEstore is meant to run your online and offline business from one single point of sale (SPOS), so you are not keeping two separate sets of numbers." },
+
+    { "type": "h2", "text": "10. Get your first orders" },
+    { "type": "ul", "items": [
+      "Send the store link to your existing customers on WhatsApp",
+      "Put the link and a QR code at your counter and on your bills",
+      "Add the link to your Instagram page, Facebook page and Google Business Profile",
+      "Post new products on your WhatsApp status",
+      "Ask happy customers to share the link with friends and family"
+    ] },
+    { "type": "p", "text": "Your first orders will almost always come from people who already know you. Treat them as your test. Fix whatever confuses them, then start reaching new customers." },
+
+    { "type": "h2", "text": "Mistakes to avoid" },
+    { "type": "ul", "items": [
+      "Uploading everything before the store is ready",
+      "Using photos from the internet",
+      "Hiding delivery charges until the last step",
+      "Answering slowly. An order message that sits unanswered for a day is a customer you may not get back",
+      "Different prices in the shop and on the website with no reason given"
+    ] },
+
+    { "type": "h2", "text": "Common questions" },
+    { "type": "h3", "text": "Do I need to know coding?" },
+    { "type": "p", "text": "No. You build the store by choosing options and adding your products." },
+    { "type": "h3", "text": "Can I sell services, not just products?" },
+    { "type": "p", "text": "Yes. AapnaEstore works for product businesses and service businesses." },
+    { "type": "h3", "text": "Does AapnaEstore take a commission?" },
+    { "type": "p", "text": "No. You pay a publishing fee, and there is no commission on your orders." },
+    { "type": "h3", "text": "How much does it cost?" },
+    { "type": "p", "text": "You can start with a free trial. Current plans and prices are on the [pricing page](/profile/pricing)." },
+    { "type": "h3", "text": "Can I use my own domain?" },
+    { "type": "p", "text": "Yes. There are plans with your own domain, and plans with a free yourstore.aapnaestore.com address. Both are shown on the [pricing page](/profile/pricing)." },
+
+    { "type": "cta", "text": "Start your free trial", "href": "/" }
+  ]
+}
