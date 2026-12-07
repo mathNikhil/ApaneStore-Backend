@@ -22,6 +22,17 @@ try { fs.chmodSync(SESSION_DIR, 0o700); } catch (_) { /* non-fatal — log silen
 const sockets = new Map();
 // In-memory QR map  storeId → base64 qr image (latest)
 const qrCache = new Map();
+// One pending reconnect timer and one retry counter per store
+const reconnectTimers = new Map();
+const retryCount = new Map();
+
+// Fully release a socket: stop its listeners and close its connection.
+// Without this, every reconnect left a dead socket (timers, buffers) in memory.
+function disposeSocket(sock) {
+  if (!sock) return;
+  try { sock.ev.removeAllListeners(); } catch (_) {}
+  try { sock.end(undefined); } catch (_) {}
+}
 
 // ─── Create / restore a session ─────────────────────────────────────────────
 async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
@@ -32,6 +43,11 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
     onReady && onReady(existingSocket.user?.id?.split(':')[0]);
     return;
   }
+
+  // A half-open socket for this store is being replaced: close it first, and cancel any pending retry
+  if (existingSocket) { sockets.delete(String(storeId)); disposeSocket(existingSocket); }
+  clearTimeout(reconnectTimers.get(String(storeId)));
+  reconnectTimers.delete(String(storeId));
 
   const sessionPath = path.join(SESSION_DIR, `tenant_${storeId}`);
   if (!fs.existsSync(sessionPath)) fs.mkdirSync(sessionPath, { recursive: true });
@@ -60,7 +76,11 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
       onQR && onQR(qrImage);
     }
 
+    // Events from a socket that has already been replaced must not act on the store
+    if (sockets.get(String(storeId)) !== sock) return;
+
     if (connection === 'open') {
+      retryCount.delete(String(storeId));
       const phone = sock.user?.id?.split(':')[0] || null;
       // Force save credentials to disk immediately
       await saveCreds();
@@ -80,6 +100,7 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
       const code = lastDisconnect?.error?.output?.statusCode;
       const loggedOut = code === DisconnectReason.loggedOut;
       sockets.delete(String(storeId));
+      disposeSocket(sock);
 
       if (loggedOut) {
         fs.rmSync(sessionPath, { recursive: true, force: true });
@@ -93,10 +114,18 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
         // Only auto-reconnect if session was authenticated (not a QR timeout)
         const wasAuthenticated = fs.existsSync(path.join(sessionPath, 'creds.json'));
         if (wasAuthenticated) {
-          setTimeout(() => createSession(storeId, {
-            onReady: (phone) => console.log(`[WA-Session] Store ${storeId} reconnected — ${phone}`),
-            onDisconnect,
-          }), 5000);
+          // Back off 5s, 10s, 20s ... up to 5 minutes; one timer per store
+          const n = (retryCount.get(String(storeId)) || 0) + 1;
+          retryCount.set(String(storeId), n);
+          const delay = Math.min(5000 * Math.pow(2, n - 1), 5 * 60 * 1000);
+          clearTimeout(reconnectTimers.get(String(storeId)));
+          reconnectTimers.set(String(storeId), setTimeout(() => {
+            reconnectTimers.delete(String(storeId));
+            createSession(storeId, {
+              onReady: (phone) => console.log(`[WA-Session] Store ${storeId} reconnected — ${phone}`),
+              onDisconnect,
+            });
+          }, delay));
         } else {
           console.log(`[WA-Session] Store ${storeId} QR timeout — not reconnecting`);
         }
@@ -125,10 +154,14 @@ function isConnected(storeId) {
 
 // ─── Disconnect and wipe session ────────────────────────────────────────────
 async function disconnectSession(storeId) {
+  clearTimeout(reconnectTimers.get(String(storeId)));
+  reconnectTimers.delete(String(storeId));
+  retryCount.delete(String(storeId));
   const sock = sockets.get(String(storeId));
   if (sock) {
     try { await sock.logout(); } catch (_) {}
     sockets.delete(String(storeId));
+    disposeSocket(sock);
   }
   const sessionPath = path.join(SESSION_DIR, `tenant_${storeId}`);
   fs.rmSync(sessionPath, { recursive: true, force: true });
