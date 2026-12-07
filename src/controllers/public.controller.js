@@ -1,5 +1,10 @@
 const pool = require('../config/database');
 const logger = require('../config/logger');
+const { storeCache } = require('../utils/ttlCache');
+
+const STORE_TTL_MS = 30 * 1000;        // resolved store row (shell)
+const STORE_MISS_TTL_MS = 10 * 1000;   // unknown subdomain: short, but stops scan floods
+const CATALOG_TTL_MS = 30 * 1000;      // catalog + stockMap
 
 class PublicStoreController {
     // ─────────────────────────────────────────────────────────────────────────
@@ -7,6 +12,16 @@ class PublicStoreController {
     // Returns the raw DB row, or null if not found.
     // ─────────────────────────────────────────────────────────────────────────
     static async _resolveStore(subdomain) {
+        const key = `store:${String(subdomain).toLowerCase()}`;
+        const row = await storeCache.wrap(
+            key, STORE_TTL_MS,
+            () => PublicStoreController._resolveStoreUncached(subdomain),
+            (v) => (v ? STORE_TTL_MS : STORE_MISS_TTL_MS)
+        );
+        return row || null;
+    }
+
+    static async _resolveStoreUncached(subdomain) {
         // 1. Try subdomain match first (fast path)
         let result = await pool.query(
             `SELECT id, store_id, store_name, subdomain, status, config, store_type
@@ -124,52 +139,55 @@ class PublicStoreController {
 
             const config = store.config || {};
 
-            // Heavy inventory join — only runs on catalog fetch, not on page load
-            const inventoryResult = await pool.query(
-                `SELECT inv.product_id, inv.variation_id, inv.size_id,
-                    inv.stock_quantity,
-                    COALESCE(s.total_sold, 0)     AS total_sold,
-                    COALESCE(r.total_returned, 0) AS total_returned,
-                    (inv.stock_quantity - COALESCE(s.total_sold, 0) + COALESCE(r.total_returned, 0)) AS current_stock
-                FROM inventory inv
-                LEFT JOIN (
-                    SELECT o.store_id,
-                           item->>'productId'   AS product_id,
-                           item->>'variationId' AS variation_id,
-                           item->>'sizeId'      AS size_id,
-                           SUM((item->>'quantity')::INTEGER) AS total_sold
-                    FROM orders o, jsonb_array_elements(o.items::jsonb) AS item
-                    WHERE o.store_id = $1
-                      AND (
-                          (o.order_type = 'dine_in' AND o.status IN ('confirmed','processing','delivered'))
-                          OR (o.order_type != 'dine_in' AND o.status = 'delivered')
-                          OR (o.order_type IS NULL AND o.status = 'delivered')
-                      )
-                    GROUP BY o.store_id, item->>'productId', item->>'variationId', item->>'sizeId'
-                ) s ON inv.store_id = s.store_id
-                    AND inv.product_id   = s.product_id
-                    AND inv.variation_id = s.variation_id
-                    AND inv.size_id      = s.size_id
-                LEFT JOIN (
-                    SELECT o.store_id,
-                           item->>'productId'   AS product_id,
-                           item->>'variationId' AS variation_id,
-                           item->>'sizeId'      AS size_id,
-                           SUM((item->>'quantity')::INTEGER) AS total_returned
-                    FROM orders o, jsonb_array_elements(o.items::jsonb) AS item
-                    WHERE o.store_id = $1 AND o.status = 'returned'
-                    GROUP BY o.store_id, item->>'productId', item->>'variationId', item->>'sizeId'
-                ) r ON inv.store_id = r.store_id
-                    AND inv.product_id   = r.product_id
-                    AND inv.variation_id = r.variation_id
-                    AND inv.size_id      = r.size_id
-                WHERE inv.store_id = $1 AND inv.is_archived = FALSE`,
-                [store.id]
-            );
+            const stockMap = await storeCache.wrap(`catalog:${store.id}`, CATALOG_TTL_MS, async () => {
+                // Heavy inventory join — only runs on catalog fetch, not on page load
+                const inventoryResult = await pool.query(
+                    `SELECT inv.product_id, inv.variation_id, inv.size_id,
+                        inv.stock_quantity,
+                        COALESCE(s.total_sold, 0)     AS total_sold,
+                        COALESCE(r.total_returned, 0) AS total_returned,
+                        (inv.stock_quantity - COALESCE(s.total_sold, 0) + COALESCE(r.total_returned, 0)) AS current_stock
+                    FROM inventory inv
+                    LEFT JOIN (
+                        SELECT o.store_id,
+                               item->>'productId'   AS product_id,
+                               item->>'variationId' AS variation_id,
+                               item->>'sizeId'      AS size_id,
+                               SUM((item->>'quantity')::INTEGER) AS total_sold
+                        FROM orders o, jsonb_array_elements(o.items::jsonb) AS item
+                        WHERE o.store_id = $1
+                          AND (
+                              (o.order_type = 'dine_in' AND o.status IN ('confirmed','processing','delivered'))
+                              OR (o.order_type != 'dine_in' AND o.status = 'delivered')
+                              OR (o.order_type IS NULL AND o.status = 'delivered')
+                          )
+                        GROUP BY o.store_id, item->>'productId', item->>'variationId', item->>'sizeId'
+                    ) s ON inv.store_id = s.store_id
+                        AND inv.product_id   = s.product_id
+                        AND inv.variation_id = s.variation_id
+                        AND inv.size_id      = s.size_id
+                    LEFT JOIN (
+                        SELECT o.store_id,
+                               item->>'productId'   AS product_id,
+                               item->>'variationId' AS variation_id,
+                               item->>'sizeId'      AS size_id,
+                               SUM((item->>'quantity')::INTEGER) AS total_returned
+                        FROM orders o, jsonb_array_elements(o.items::jsonb) AS item
+                        WHERE o.store_id = $1 AND o.status = 'returned'
+                        GROUP BY o.store_id, item->>'productId', item->>'variationId', item->>'sizeId'
+                    ) r ON inv.store_id = r.store_id
+                        AND inv.product_id   = r.product_id
+                        AND inv.variation_id = r.variation_id
+                        AND inv.size_id      = r.size_id
+                    WHERE inv.store_id = $1 AND inv.is_archived = FALSE`,
+                    [store.id]
+                );
 
-            const stockMap = {};
-            inventoryResult.rows.forEach(row => {
-                stockMap[row.size_id] = parseInt(row.current_stock || 0);
+                const stockMap = {};
+                inventoryResult.rows.forEach(row => {
+                    stockMap[row.size_id] = parseInt(row.current_stock || 0);
+                });
+                return stockMap;
             });
 
             res.status(200).json({
