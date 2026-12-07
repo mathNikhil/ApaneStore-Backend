@@ -196,8 +196,7 @@ const publicLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-app.use('/api/public', publicLimiter);
-app.use('/api', generalLimiter);
+// CORS first so 429 responses from the limiters still carry CORS headers
 app.use(cors({
     origin: async (origin, callback) => {
         // Allow requests with no origin (mobile apps, curl, server-to-server)
@@ -216,17 +215,23 @@ app.use(cors({
         // Allow any *.aapnaestore.com subdomain
         if (/^https:\/\/[a-z0-9-]+\.aapnaestore\.com$/.test(origin)) return callback(null, true);
 
-        // Allow verified custom tenant domains — check store_domain_config
+        // Allow verified custom tenant domains — check store_domain_config.
+        // Cached (5 min yes / 1 min no) so every API call from a custom domain
+        // doesn't hit Postgres; cleared automatically when store_domain_config changes.
         try {
-            const pool = require('./config/database');
-            const cleanOrigin = origin.replace(/^https?:\/\//, '').replace(/^www\./, '');
-            const result = await pool.query(
-                `SELECT 1 FROM store_domain_config
-                 WHERE (custom_domain = $1 OR custom_domain = $2 OR custom_domain = $3)
-                 AND dns_status = 'verified' LIMIT 1`,
-                [cleanOrigin, `www.${cleanOrigin}`, origin.replace(/^https?:\/\//, '')]
-            );
-            if (result.rows.length > 0) return callback(null, true);
+            const { corsCache } = require('./utils/ttlCache');
+            const allowed = await corsCache.wrap(`origin:${origin}`, 60 * 1000, async () => {
+                const pool = require('./config/database');
+                const cleanOrigin = origin.replace(/^https?:\/\//, '').replace(/^www\./, '');
+                const result = await pool.query(
+                    `SELECT 1 FROM store_domain_config
+                     WHERE (custom_domain = $1 OR custom_domain = $2 OR custom_domain = $3)
+                     AND dns_status = 'verified' LIMIT 1`,
+                    [cleanOrigin, `www.${cleanOrigin}`, origin.replace(/^https?:\/\//, '')]
+                );
+                return result.rows.length > 0;
+            }, (v) => (v ? 5 * 60 * 1000 : 60 * 1000));
+            if (allowed) return callback(null, true);
         } catch (e) {
             console.error('CORS domain check error:', e.message);
         }
@@ -237,6 +242,8 @@ app.use(cors({
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
 }));
+app.use('/api/public', publicLimiter);
+app.use('/api', generalLimiter);
 app.use(compression());
 // ✅ Also parse text/plain as JSON — specifically for navigator.sendBeacon
 // calls (e.g. Store Admin's logout-on-tab-close), which can't use
@@ -403,12 +410,15 @@ app.get('/api/public/payment-gateway-status', async (req, res) => {
     }
 });
 
-// Check if tenant is test tenant — affects payment method shown
-app.get('/api/public/is-test-tenant', async (req, res) => {
+// Is the LOGGED-IN tenant a test tenant? Affects only which payment method the UI
+// pre-selects; the server re-checks on every payment/QR call. Authenticated and
+// derived from the token so nobody can probe arbitrary phone numbers.
+app.get('/api/public/is-test-tenant', require('./middleware/auth').authenticate, async (req, res) => {
     try {
-        const { phone } = req.query;
+        const pool = require('./config/database');
         const cashfreeService = require('./services/paymentGateway.service');
-        res.json({ success: true, isTestTenant: cashfreeService.isTestTenant(phone) });
+        const r = await pool.query('SELECT phone FROM tenants WHERE id = $1', [req.tenantId]);
+        res.json({ success: true, isTestTenant: cashfreeService.isTestTenant(r.rows[0]?.phone) });
     } catch (e) {
         res.json({ success: true, isTestTenant: false });
     }
