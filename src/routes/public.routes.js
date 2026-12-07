@@ -2,6 +2,15 @@ const express = require('express');
 const router = express.Router();
 const PublicStoreController = require('../controllers/public.controller');
 
+// Public guides (marketing content). Same source feeds the crawler HTML in utils/platformMeta.js.
+router.get('/guides/:slug', (req, res) => {
+    const g = require('../utils/guides').get(String(req.params.slug || ''));
+    if (!g) return res.status(404).json({ success: false, error: 'Guide not found' });
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ success: true, data: { slug: g.slug, title: g.title, description: g.description, h1: g.h1,
+        published: g.published, updated: g.updated, blocks: g.blocks } });
+});
+
 router.get('/store/:subdomain', PublicStoreController.getBySubdomain);
 
 // Lazy-loaded catalog: products, categories, stockMap — fetched after shell paint
