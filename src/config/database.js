@@ -26,6 +26,25 @@ const pool = new Pool({
     connectionTimeoutMillis: 5000,
 });
 
+// Cache invalidation: any write to stores / store_domain_config / inventory
+// clears the in-process storefront caches (utils/ttlCache.js) so owners see
+// their edits immediately. Queries run through a transaction client
+// (pool.connect()) are not seen here; the cache TTL (30s) covers those.
+const { clearStoreCaches } = require('../utils/ttlCache');
+const CACHE_WRITE_RE = /^\s*(UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+(public\.)?(stores|store_domain_config|inventory)\b/i;
+const _origQuery = pool.query.bind(pool);
+pool.query = function (...args) {
+    const result = _origQuery(...args);
+    try {
+        const q = args[0];
+        const text = typeof q === 'string' ? q : (q && q.text);
+        if (text && CACHE_WRITE_RE.test(text) && result && typeof result.then === 'function') {
+            result.then(clearStoreCaches, () => {});
+        }
+    } catch (_) { /* never let cache bookkeeping break a query */ }
+    return result;
+};
+
 // Test database connection
 pool.query('SELECT NOW()')
     .then(() => {
