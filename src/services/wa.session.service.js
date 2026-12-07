@@ -99,6 +99,7 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
       const loggedOut = code === DisconnectReason.loggedOut;
+      console.log(`[WA-Session] Store ${storeId} closed — code=${code} msg=${lastDisconnect?.error?.message} data=${JSON.stringify(lastDisconnect?.error?.data || null)}`);
       sockets.delete(String(storeId));
       disposeSocket(sock);
 
@@ -118,6 +119,7 @@ async function createSession(storeId, { onQR, onReady, onDisconnect } = {}) {
           const n = (retryCount.get(String(storeId)) || 0) + 1;
           retryCount.set(String(storeId), n);
           const delay = Math.min(5000 * Math.pow(2, n - 1), 5 * 60 * 1000);
+          console.log(`[WA-Session] Store ${storeId} retry #${n} in ${Math.round(delay / 1000)}s`);
           clearTimeout(reconnectTimers.get(String(storeId)));
           reconnectTimers.set(String(storeId), setTimeout(() => {
             reconnectTimers.delete(String(storeId));
