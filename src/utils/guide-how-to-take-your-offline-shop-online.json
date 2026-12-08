@@ -1,78 +1,445 @@
 {
   "slug": "how-to-take-your-offline-shop-online",
   "title": "How to Take Your Offline Shop Online in India (Step by Step)",
-  "description": "A practical, no-code guide for Indian shop owners: photos, UPI payments, delivery, WhatsApp and getting your first online orders. Start with a free trial.",
+  "description": "A plain, no-code guide for Indian shop owners: what to prepare, setting up your online store in about 20 minutes, payments, delivery, GST and first orders.",
   "h1": "How to take your offline shop online in India",
-  "published": "2026-12-07",
-  "updated": "2026-12-07",
+  "published": "2026-12-08",
+  "updated": "2026-12-08",
   "blocks": [
-    { "type": "p", "text": "You already have a shop, regular customers and stock on the shelf. Taking it online doesn't mean starting over. It means giving the same customers one more way to order from you, and giving new people a way to find you. This guide goes step by step, and you don't need to write any code." },
-
-    { "type": "h2", "text": "1. Start with your best 20 products, not all 500" },
-    { "type": "p", "text": "The biggest mistake shop owners make is trying to upload everything on day one. They run out of energy around product 40 and the store goes live half empty. Pick the 20 items that sell the most or earn the most. Put those online first. Add more every week." },
-
-    { "type": "h2", "text": "2. Take proper photos" },
-    { "type": "p", "text": "Customers can't touch your product, so the photo does the selling. Use daylight, a plain background and your phone. One clear front photo and one close-up is enough to begin. Don't copy photos from other websites. They belong to someone else, and customers can tell." },
-
-    { "type": "h2", "text": "3. Write down the basics for every product" },
-    { "type": "ul", "items": [
-      "The name, in plain words your customers actually use",
-      "The final price, with no surprises at checkout",
-      "Sizes, colours or other options",
-      "How many pieces you have in stock",
-      "One or two lines on what it is and who it is for"
-    ] },
-
-    { "type": "h2", "text": "4. Decide how customers will pay" },
-    { "type": "p", "text": "Most customers in India are comfortable paying by UPI, and AapnaEstore lets you use your own UPI. Decide early whether you will also take cash on delivery. COD can bring more orders, but in many shops those orders also come back more often than prepaid ones. A lot of small shops start with UPI only and add COD later if they need it." },
-
-    { "type": "h2", "text": "5. Sort out delivery before the first order" },
-    { "type": "p", "text": "Decide which areas you will deliver to and what you will charge. If most of your customers live near you, delivering yourself or through a local rider may be enough. For orders across the city or the country you will need a courier. Write down the delivery charge and how long it takes, and show it on the store so nobody is surprised." },
-
-    { "type": "h2", "text": "6. Build the store" },
-    { "type": "p", "text": "This is the part people expect to be hard. On AapnaEstore you choose a layout, add your products, and set your colours and logo. There is no code involved. You can sell products or services, so a salon or a repair shop can list what it offers the same way a garment shop lists clothes." },
-    { "type": "p", "text": "You can start with a free trial, and you don't pay anything during the trial. When you are ready to go live, you pay a publishing fee. Current plans and prices are on the [pricing page](/profile/pricing)." },
-
-    { "type": "h2", "text": "7. What about commission?" },
-    { "type": "p", "text": "AapnaEstore does not charge commission on your orders. You pay the publishing fee, not a cut of each sale." },
-
-    { "type": "h2", "text": "8. Use your own WhatsApp number" },
-    { "type": "p", "text": "Most of your customers already talk to you on WhatsApp. AapnaEstore lets you use your own WhatsApp number, so your customers keep hearing from the number they already know." },
-
-    { "type": "h2", "text": "9. Run your shop and your store together" },
-    { "type": "p", "text": "Many owners end up with two sets of records: what is on the shelf and what is on the website. AapnaEstore is meant to run your online and offline business from one single point of sale (SPOS), so you are not keeping two separate sets of numbers." },
-
-    { "type": "h2", "text": "10. Get your first orders" },
-    { "type": "ul", "items": [
-      "Send the store link to your existing customers on WhatsApp",
-      "Put the link and a QR code at your counter and on your bills",
-      "Add the link to your Instagram page, Facebook page and Google Business Profile",
-      "Post new products on your WhatsApp status",
-      "Ask happy customers to share the link with friends and family"
-    ] },
-    { "type": "p", "text": "Your first orders will almost always come from people who already know you. Treat them as your test. Fix whatever confuses them, then start reaching new customers." },
-
-    { "type": "h2", "text": "Mistakes to avoid" },
-    { "type": "ul", "items": [
-      "Uploading everything before the store is ready",
-      "Using photos from the internet",
-      "Hiding delivery charges until the last step",
-      "Answering slowly. An order message that sits unanswered for a day is a customer you may not get back",
-      "Different prices in the shop and on the website with no reason given"
-    ] },
-
-    { "type": "h2", "text": "Common questions" },
-    { "type": "h3", "text": "Do I need to know coding?" },
-    { "type": "p", "text": "No. You build the store by choosing options and adding your products." },
-    { "type": "h3", "text": "Can I sell services, not just products?" },
-    { "type": "p", "text": "Yes. AapnaEstore works for product businesses and service businesses." },
-    { "type": "h3", "text": "Does AapnaEstore take a commission?" },
-    { "type": "p", "text": "No. You pay a publishing fee, and there is no commission on your orders." },
-    { "type": "h3", "text": "How much does it cost?" },
-    { "type": "p", "text": "You can start with a free trial. Current plans and prices are on the [pricing page](/profile/pricing)." },
-    { "type": "h3", "text": "Can I use my own domain?" },
-    { "type": "p", "text": "Yes. There are plans with your own domain, and plans with a free yourstore.aapnaestore.com address. Both are shown on the [pricing page](/profile/pricing)." },
-
-    { "type": "cta", "text": "Start your free trial", "href": "/" }
+    {
+      "type": "p",
+      "text": "You already have a shop, regular customers and stock on the shelf. Taking your offline shop online doesn't mean starting again. It means giving the same customers one more way to order from you, and giving new people a way to find you. This guide goes step by step, in plain words, and you don't need to write any code."
+    },
+    {
+      "type": "p",
+      "text": "One thing up front. Building the store takes about 20 minutes. Getting ready to build it takes longer, and that's where most people get stuck. So read the preparation part properly before you open any website builder."
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/hero-v1.png",
+      "alt": "Four steps to take an offline shop online: your shop, get ready, build the store in about 20 minutes, take orders",
+      "caption": "The whole journey in four steps",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h2",
+      "text": "Is it worth taking your shop online?"
+    },
+    {
+      "type": "p",
+      "text": "Not for every shop, and anyone who tells you it is has something to sell you. It makes sense when at least one of these is true:"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "Your customers already ask you for photos and prices on WhatsApp. You are doing the work by hand, so do it once, properly.",
+        "People outside your lane or your city would buy from you if they could see what you have.",
+        "Your shop is closed half the day or on Sundays, but orders could still come in."
+      ]
+    },
+    {
+      "type": "p",
+      "text": "If none of these is true, an online store won't fix a shop with no customers. It will only give you a second place with no customers."
+    },
+    {
+      "type": "h2",
+      "text": "What you need ready before you start"
+    },
+    {
+      "type": "p",
+      "text": "The store builder is the easy part. These are the things that take time, so sort them first:"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "Clear photos of your products, taken on your phone.",
+        "Your product list planned out: which category each product belongs in, which products have variants, and which sizes or colours you stock. Someone who knows the stock well has to do this. A builder can't guess it for you.",
+        "Prices and how many pieces you actually have.",
+        "A UPI ID or bank account where you want to receive payments.",
+        "A phone number with WhatsApp that customers can reach.",
+        "Your business papers in order, such as GST, Udyam or FSSAI (for food), if they apply to you. Ask your CA what applies to you. More on that below."
+      ]
+    },
+    {
+      "type": "p",
+      "text": "Product descriptions can wait. You can add them after the store is live. But don't leave them blank for long. Descriptions are what Google reads to understand what you sell, and a product with no description is much harder to find in search."
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/prep-checklist-v1.png",
+      "alt": "Checklist of what to prepare: product photos, categories and sizes, prices and stock, UPI ID, WhatsApp number, GST, Udyam or FSSAI papers",
+      "caption": "Sort these first. This is the part that takes time",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h2",
+      "text": "Own online store, or Amazon, Flipkart and Meesho?"
+    },
+    {
+      "type": "p",
+      "text": "This is the first real decision, so think about it properly."
+    },
+    {
+      "type": "p",
+      "text": "Marketplaces bring buyers to you. In return they charge fees or commission, they set the rules on prices, returns and listings, and the customer is theirs, not yours. When the rules change, you have no say."
+    },
+    {
+      "type": "p",
+      "text": "With your own store, nobody arrives on their own. You have to bring the customers, through WhatsApp, your counter, Instagram and Google. But the customer list is yours, the prices are yours, and you keep the full sale amount. AapnaEstore doesn't take a commission on your orders."
+    },
+    {
+      "type": "p",
+      "text": "Plenty of shops do both. A marketplace for reach, and their own store for regular customers who already trust them."
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/own-store-vs-marketplace-v1.png",
+      "alt": "Comparison of a marketplace and your own store on customers, fees, customer list and rules",
+      "caption": "Marketplace vs your own store",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h2",
+      "text": "How to take your offline shop online, step by step"
+    },
+    {
+      "type": "h3",
+      "text": "Step 1: Start with your best 20 products, not all 500"
+    },
+    {
+      "type": "p",
+      "text": "The biggest mistake is trying to upload everything on day one. People run out of energy around product 40 and the store goes live half empty. Pick the 20 items that sell the most or earn the most. Put those online first. Add more every week."
+    },
+    {
+      "type": "h3",
+      "text": "Step 2: Take proper photos"
+    },
+    {
+      "type": "p",
+      "text": "Customers can't touch your product, so the photo does the selling. Use daylight, a plain background and your phone. One clear front photo and one close-up is enough to begin. Don't copy photos from other websites. They belong to someone else, and customers can tell."
+    },
+    {
+      "type": "p",
+      "text": "If your phone photo comes out dull or the background is messy, you can ask an AI tool such as Google Gemini to enhance it. Brighten it, clean up the background, even out the light. Then compare it with the real product. The colour, the pattern and the shape must stay true. An enhanced photo that makes a blue kurti look navy is a return waiting to happen."
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/photo-tips-v1.png",
+      "alt": "How to photograph products with a phone: a front photo and a close-up, in daylight, on a plain background",
+      "caption": "Do and don't for product photos",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h3",
+      "text": "Step 3: Get the structure clear in your head first"
+    },
+    {
+      "type": "p",
+      "text": "Before you add anything, you need a clear picture of how your catalogue is organised. It always goes in four levels: category, then product, then variant, then size."
+    },
+    {
+      "type": "ul",
+      "items": [
+        "Category: the group a customer browses by. Women, Men, Kids. Atta, Oil, Pulses.",
+        "Product: the item itself. Cotton Kurti. Formal Shirt.",
+        "Variant: the colour or type of that product. Blue, Maroon. Or Basmati, Sona Masoori.",
+        "Size: the size or pack of each variant. S, M, L, XL. Or 1 kg, 5 kg."
+      ]
+    },
+    {
+      "type": "p",
+      "text": "Write it down on paper or in a sheet before you open the builder. Which categories will you have? Which category does each product go in? Which products come in colours or types, and which sizes do you really stock? Say it out loud for one product: Women, Cotton Kurti, Blue, M."
+    },
+    {
+      "type": "p",
+      "text": "If this is clear on paper, adding the products takes minutes. If it isn't, you will stop and restart again and again. This planning is the real work of going online."
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/catalogue-plan-v2.png",
+      "alt": "Product structure for an online store: category, then product, then variant, then size, with a sample catalogue table for a garment shop",
+      "caption": "Know your structure before you add a single product. Example only",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h3",
+      "text": "Step 4: Write down the basics for every product"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "The name, in plain words your customers actually use",
+        "The final price, with no surprises at checkout",
+        "Sizes, colours or other options",
+        "How many pieces you have in stock",
+        "One or two lines on what it is and who it is for. You can improve these later."
+      ]
+    },
+    {
+      "type": "h3",
+      "text": "Step 5: Decide how customers will pay"
+    },
+    {
+      "type": "p",
+      "text": "Most customers in India are comfortable paying by UPI, and on AapnaEstore you can use your own UPI, so the money goes to you. Decide early whether you will also take cash on delivery. COD can bring more orders, but those orders also tend to be refused or returned more often than prepaid ones. A lot of small shops start with UPI only and add COD later if they need it. If you keep COD, see \"How to cut COD returns and fake orders\" further down."
+    },
+    {
+      "type": "h3",
+      "text": "Step 6: Sort out delivery before the first order"
+    },
+    {
+      "type": "p",
+      "text": "Decide which areas you will deliver to and what you will charge. If most of your customers live near you, delivering yourself or through a local rider may be enough. For orders across the city or the country you will need a courier. Check their rates for your usual parcel weight before you fix your delivery charge. Show the charge and the delivery time on the store so nobody is surprised."
+    },
+    {
+      "type": "h3",
+      "text": "Step 7: Build the store"
+    },
+    {
+      "type": "p",
+      "text": "This is the part people expect to be hard. On AapnaEstore you choose a layout, add your products and categories, and set your colours and logo. There is no code involved, and it takes about 20 minutes when your photos and product list are ready. You can sell products or services, so a salon or a repair shop can list what it offers the same way a garment shop lists clothes."
+    },
+    {
+      "type": "p",
+      "text": "You can start with a free trial, and you don't pay anything during the trial. When you are ready to go live, you pay a publishing fee. Current plans and prices are on the [pricing page](/profile/pricing)."
+    },
+    {
+      "type": "h3",
+      "text": "Step 8: Get your GST and billing questions answered"
+    },
+    {
+      "type": "p",
+      "text": "Going online doesn't remove your tax duties. Things like which HSN code your products fall under, which GST rate applies, whether you need to register at your turnover, and how to issue invoices are different for every business. Ask your CA or accountant before you go live. Rules change, and this guide is not tax or legal advice."
+    },
+    {
+      "type": "h3",
+      "text": "Step 9: Use your own WhatsApp number"
+    },
+    {
+      "type": "p",
+      "text": "Most of your customers already talk to you on WhatsApp. AapnaEstore lets you connect your own WhatsApp number, so order messages come from a number your customers already know. Use it for orders and updates. Don't use it to send promotions in bulk to people who never asked. WhatsApp can restrict numbers that send messages people don't want, and you don't want to lose the number your shop runs on."
+    },
+    {
+      "type": "h3",
+      "text": "Step 10: Run the shop counter and the store together"
+    },
+    {
+      "type": "p",
+      "text": "If you sell in the shop and online, you can end up with two sets of records. For this, AapnaEstore has an optional single point of sale (SPOS). It generates a QR code for each product. You stick the QR on the physical product, scan it at the counter and bill it out in the app, so counter sales and online orders are handled in one place. SPOS costs extra on top of the publishing fee, so check the [pricing page](/profile/pricing) before you decide if you need it. A shop that only sells online doesn't need it."
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/spos-qr-flow-v1.png",
+      "alt": "SPOS flow: make a QR for each product, stick it on the product, scan it at the counter, bill it out in the app",
+      "caption": "How SPOS works at the counter",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h3",
+      "text": "Step 11: Get your first orders"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "Send the store link to your existing customers on WhatsApp",
+        "Put the link and a QR code at your counter and on your bills",
+        "Add the link to your Instagram page, Facebook page and Google Business Profile",
+        "Post new products on your WhatsApp status",
+        "Ask happy customers to share the link with friends and family"
+      ]
+    },
+    {
+      "type": "p",
+      "text": "Your first orders will almost always come from people who already know you. Treat them as your test. Fix whatever confuses them, then start reaching new customers."
+    },
+    {
+      "type": "h2",
+      "text": "How to cut COD returns and fake orders"
+    },
+    {
+      "type": "p",
+      "text": "Cash on delivery brings orders, and it also brings the ones that come back. A parcel refused at the door costs you the courier both ways, and the stock sits stuck for days. Four habits keep most of that away. The first three use what AapnaEstore gives you. The fourth is yours."
+    },
+    {
+      "type": "h3",
+      "text": "1. Ask for a small advance on COD orders"
+    },
+    {
+      "type": "p",
+      "text": "In the store builder, on the payment step, turn on Partial Payment (COD Advance) and set the advance percentage, anywhere from 1 to 99. The customer pays that part by UPI to your UPI ID when they order, and the rest in cash on delivery. Someone who has already paid something is less likely to refuse the parcel. You need your UPI ID entered for it to work, and it stays off until you switch it on. Start small. Ten to twenty percent is a sensible place to begin, because every extra step also puts off some real customers."
+    },
+    {
+      "type": "p",
+      "text": "One thing to know. The advance goes straight to your own UPI, so AapnaEstore can't see whether it arrived. You check your UPI app yourself before you ship."
+    },
+    {
+      "type": "h3",
+      "text": "2. Look at the flags on new orders"
+    },
+    {
+      "type": "p",
+      "text": "Every new delivery order is checked automatically. The check compares the pincode, the city and the state with each other. If any one of the three doesn't match the other two, the order shows a Needs review tag in your store admin, and the field to look at is highlighted in red in the address, with the reason. It also catches a pincode that doesn't exist, a name or address that looks made up, a throwaway email address, and a customer placing a third COD order within 24 hours. The tag never blocks the order. It means look at this one. Before you move a flagged order forward, the app asks you to confirm you've seen the flags, and the safest next step is to call the customer."
+    },
+    {
+      "type": "h3",
+      "text": "3. Confirm every order yourself"
+    },
+    {
+      "type": "p",
+      "text": "New orders arrive as Pending, and nothing moves until you confirm it in the store admin. Use that. For a new customer or a big COD order, call or message them on WhatsApp first and check the address. It takes two minutes, and a fake order usually stops right there."
+    },
+    {
+      "type": "h3",
+      "text": "4. Ship only after the money is confirmed"
+    },
+    {
+      "type": "p",
+      "text": "If the customer paid by UPI, or paid a COD advance, open your UPI app and check the money has actually arrived before you pack the parcel. This is a habit, not a setting, and it is the one that saves the most. No system removes returns completely, but these four cut down the parcels that go out and come back."
+    },
+    {
+      "type": "cta",
+      "text": "Start your free trial",
+      "href": "/"
+    },
+    {
+      "type": "h2",
+      "text": "What does it cost?"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "The store: a free trial first, then a publishing fee. No commission on your orders. Current prices are on the [pricing page](/profile/pricing).",
+        "Payments: customers pay to your own UPI.",
+        "Delivery: depends on your courier, the parcel weight and the distance. Check rates before you set your delivery charge.",
+        "SPOS (optional): extra on top of the publishing fee, only if you sell at a counter as well.",
+        "Photos: your phone is enough."
+      ]
+    },
+    {
+      "type": "h2",
+      "text": "Your first week"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "Day 1: Write your categories and pick your best 20 products.",
+        "Day 2: Take the photos.",
+        "Day 3: Fix prices, stock, sizes and variants.",
+        "Day 4: Build the store (about 20 minutes) and place a test order yourself.",
+        "Day 5: Set delivery charges and check your payment flow end to end.",
+        "Day 6: Send the link to 10 regular customers on WhatsApp and ask them to try it.",
+        "Day 7: Fix what confused them, add product descriptions, then share the link widely."
+      ]
+    },
+    {
+      "type": "img",
+      "src": "/guide-img/first-week-plan-v1.png",
+      "alt": "Seven day plan to launch an online store, one small step each day",
+      "caption": "A simple first-week plan",
+      "w": 1500,
+      "h": 900
+    },
+    {
+      "type": "h2",
+      "text": "Mistakes to avoid"
+    },
+    {
+      "type": "ul",
+      "items": [
+        "Uploading everything before the store is ready",
+        "Using photos from the internet",
+        "Hiding delivery charges until the last step",
+        "Skipping product descriptions for months. Google can't tell what you sell",
+        "Answering slowly. An order message that sits unanswered for a day is a customer you may not get back",
+        "Different prices in the shop and on the website with no reason given"
+      ]
+    },
+    {
+      "type": "h2",
+      "text": "Common questions"
+    },
+    {
+      "type": "h3",
+      "text": "How long does it take to take a shop online?"
+    },
+    {
+      "type": "p",
+      "text": "Setting up the store takes about 20 minutes when your photos and product list are ready. Preparing the photos, categories and variants takes longer, usually a few days for a small shop."
+    },
+    {
+      "type": "h3",
+      "text": "Do I need to know coding?"
+    },
+    {
+      "type": "p",
+      "text": "No. You build the store by choosing options and adding your products."
+    },
+    {
+      "type": "h3",
+      "text": "Can I sell services, not just products?"
+    },
+    {
+      "type": "p",
+      "text": "Yes. AapnaEstore works for product businesses and service businesses."
+    },
+    {
+      "type": "h3",
+      "text": "Does AapnaEstore take a commission?"
+    },
+    {
+      "type": "p",
+      "text": "No. You pay a publishing fee, and there is no commission on your orders."
+    },
+    {
+      "type": "h3",
+      "text": "How much does it cost?"
+    },
+    {
+      "type": "p",
+      "text": "You can start with a free trial. Current plans and prices are on the [pricing page](/profile/pricing)."
+    },
+    {
+      "type": "h3",
+      "text": "Can I use my own domain?"
+    },
+    {
+      "type": "p",
+      "text": "Yes. There are plans with your own domain, and plans with a free yourstore.aapnaestore.com address. Both are shown on the [pricing page](/profile/pricing)."
+    },
+    {
+      "type": "h3",
+      "text": "Do I need GST to sell online?"
+    },
+    {
+      "type": "p",
+      "text": "It depends on your business and your turnover. Ask your CA or accountant. They will also tell you the HSN codes and GST rates for your products."
+    },
+    {
+      "type": "h3",
+      "text": "How do I stop fake COD orders?"
+    },
+    {
+      "type": "p",
+      "text": "Ask for a small advance, check the Needs review tags on new orders, confirm each order by phone or WhatsApp, and ship only after any UPI payment has reached your account. The details are in the section above."
+    },
+    {
+      "type": "h3",
+      "text": "Can I use it for my shop counter too?"
+    },
+    {
+      "type": "p",
+      "text": "Yes, with the optional single point of sale (SPOS): a QR code for each product that you scan at the counter to bill. It costs extra on top of the publishing fee."
+    },
+    {
+      "type": "cta",
+      "text": "Start your free trial",
+      "href": "/"
+    }
   ]
 }

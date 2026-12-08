@@ -43,12 +43,20 @@ function inline(text) {
     return out + esc(text.slice(last));
 }
 
+// Images live in the frontend repo at public/guide-img/<name>.png (served by nginx from the site root).
+const safeImg = (s) => (typeof s === 'string' && /^\/guide-img\/[a-z0-9-]+\.(png|jpg|webp)$/.test(s)) ? s : null;
+
 function blocksToHtml(blocks) {
     return blocks.map(b => {
         if (b.type === 'h2') return `<h2>${esc(b.text)}</h2>`;
         if (b.type === 'h3') return `<h3>${esc(b.text)}</h3>`;
         if (b.type === 'p') return `<p>${inline(b.text)}</p>`;
         if (b.type === 'ul') return `<ul>${(b.items || []).map(i => `<li>${inline(i)}</li>`).join('')}</ul>`;
+        if (b.type === 'img') {
+            const src = safeImg(b.src); if (!src) return '';
+            const w = parseInt(b.w, 10) || 1500, h = parseInt(b.h, 10) || 900;
+            return `<figure><img src="${esc(BASE + src)}" alt="${esc(b.alt || '')}" width="${w}" height="${h}" loading="lazy">${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>`;
+        }
         if (b.type === 'cta') { const h = safeHref(b.href || '/'); return h ? `<p><a href="${esc(h)}">${esc(b.text)}</a></p>` : ''; }
         return '';
     }).join('');
