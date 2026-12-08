@@ -211,7 +211,7 @@ function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, ca
         const title = cut(cat.name || 'Products', 100);
         return `<section><h2>${ce ? `<a href="${escHtml(baseUrl)}/category/${escHtml(ce.slug)}">${title}</a>` : title}</h2><ul>${items}</ul></section>`;
     }).join('');
-    return `<main><h1>${name}</h1>${about}${contact ? `<p>${contact}</p>` : ''}${cats}</main>`;
+    return `<main><h1>${name}</h1>${about}${contact ? `<p>${contact}</p>` : ''}${cats}<p>Built with <a href="https://aapnaestore.com/">AapnaEstore</a></p></main>`;
 }
 
 // Serve meta-injected HTML for bots visiting storefront subdomains / custom domains
