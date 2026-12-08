@@ -65,6 +65,11 @@ server {
     ssl_certificate ${certPath}/fullchain.pem;
     ssl_certificate_key ${certPath}/privkey.pem;
     
+    # One address per page: www redirects to the bare domain
+    if ($host = www.${clean}) {
+        return 301 https://${clean}$request_uri;
+    }
+
     # Serve store frontend
     root /home/ubuntu/apps/store-sites/${subdomain}/dist;
     index index.html;
@@ -79,7 +84,41 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
     
+    # SEO: crawlers (search + AI) get server-built HTML from the backend.
+    # Keep this list in step with BOT_AGENTS in src/routes/seo.routes.js.
+    set $is_bot 0;
+    if ($http_user_agent ~* "(googlebot|google-inspectiontool|bingbot|facebookexternalhit|twitterbot|whatsapp|telegrambot|linkedinbot|slackbot|discordbot|applebot|duckduckbot|yandexbot|oai-searchbot|chatgpt-user|gptbot|claudebot|claude-searchbot|claude-user|perplexitybot|perplexity-user|amazonbot|meta-externalagent)") {
+        set $is_bot 1;
+    }
+
+    location /seo/ {
+        proxy_pass http://localhost:5002;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Uri $request_uri;
+    }
+
+    location = /sitemap.xml {
+        proxy_pass http://localhost:5002/seo/sitemap;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+
+    location = /robots.txt {
+        proxy_pass http://localhost:5002/seo/robots;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+
+    location /assets/ {
+        try_files $uri =404;
+    }
+
     location / {
+        if ($is_bot = 1) {
+            rewrite ^ /seo/meta last;
+        }
         try_files $uri $uri/ /index.html;
         add_header X-Store-Subdomain "${subdomain}";
     }
