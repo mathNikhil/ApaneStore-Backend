@@ -8,7 +8,15 @@ const fs = require('fs');
 const path = require('path');
 const { buildProductPath, parseProductIdFromPath } = require('../utils/productSlug');
 
-const BOT_AGENTS = ['googlebot', 'bingbot', 'facebookexternalhit', 'twitterbot', 'whatsapp', 'telegrambot', 'linkedinbot', 'slackbot', 'discordbot', 'applebot'];
+const BOT_AGENTS = [
+    // search + social previews (original list)
+    'googlebot', 'bingbot', 'facebookexternalhit', 'twitterbot', 'whatsapp', 'telegrambot', 'linkedinbot', 'slackbot', 'discordbot', 'applebot',
+    // other search engines
+    'duckduckbot', 'yandexbot', 'baiduspider',
+    // AI search / answer-engine crawlers and user-triggered fetchers
+    'gptbot', 'oai-searchbot', 'chatgpt-user', 'claudebot', 'claude-searchbot', 'claude-user', 'claude-web',
+    'perplexitybot', 'perplexity-user', 'amazonbot', 'meta-externalagent', 'cohere-ai', 'mistralai-user',
+];
 
 const isBot = (ua = '') => BOT_AGENTS.some(bot => ua.toLowerCase().includes(bot));
 
@@ -84,6 +92,54 @@ function buildProductJsonLd({ product, storeName, baseUrl, pageUrl }) {
         url: pageUrl,
         offers,
     };
+}
+
+
+// ─── Plain-HTML body for crawlers ───────────────────────────────────────────
+// Crawlers that do not run JavaScript (most AI crawlers) only see what is in
+// the HTML. React replaces #root on mount (createRoot), so real visitors never
+// see this block. Everything comes from the tenant's own published data and is
+// escaped; it mirrors what the page shows, nothing extra.
+const escHtml = (v = '') => String(v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+const cut = (v, n) => escHtml(String(v || '').trim().substring(0, n));
+const money = (n) => `₹${Math.round(n * 100) / 100}`;
+
+function priceRange(product) {
+    const prices = (product.variations || []).flatMap(v => (v.sizes || []).map(sz => parseFloat(sz.price))).filter(n => Number.isFinite(n) && n >= 0);
+    if (!prices.length) return '';
+    const lo = Math.min(...prices), hi = Math.max(...prices);
+    return lo === hi ? money(lo) : `${money(lo)} – ${money(hi)}`;
+}
+
+function buildBotBody({ storeName, profile, config, baseUrl, product, isHome }) {
+    const name = cut(storeName, 120);
+    const nav = `<p><a href="${escHtml(baseUrl)}/">${name}</a></p>`;
+    if (product) {
+        const imgs = productImageUrls(product, 5)
+            .map(u => `<img src="${escHtml(u)}" alt="${cut(product.name, 120)}" width="600" height="600" loading="lazy">`).join('');
+        const price = priceRange(product);
+        const variants = (product.variations || []).map(v => {
+            const sizes = (v.sizes || []).map(sz => sz && sz.name ? `${cut(sz.name, 40)}${Number.isFinite(parseFloat(sz.price)) ? ' ' + money(parseFloat(sz.price)) : ''}` : '').filter(Boolean);
+            return v && v.name ? `<li>${cut(v.name, 60)}${sizes.length ? ': ' + sizes.join(', ') : ''}</li>` : '';
+        }).join('');
+        return `<main>${nav}<article><h1>${cut(product.name, 160)}</h1>${price ? `<p>Price: ${price}</p>` : ''}` +
+            `${product.description ? `<p>${cut(product.description, 3000)}</p>` : ''}` +
+            `${variants ? `<h2>Options</h2><ul>${variants}</ul>` : ''}${imgs}</article></main>`;
+    }
+    if (!isHome) return '';
+    const about = profile.aboutUs ? `<p>${cut(profile.aboutUs, 1500)}</p>` : '';
+    const contact = [profile.address, profile.city, profile.phone].filter(Boolean).map(x => cut(x, 200)).join(', ');
+    let count = 0;
+    const cats = (config.products?.categories || []).map(cat => {
+        const items = (cat.products || []).filter(p => !p._archived && p.name && count < 150).map(p => {
+            count++;
+            const pr = priceRange(p);
+            return `<li><a href="${escHtml(baseUrl + buildProductPath(p))}">${cut(p.name, 160)}</a>${pr ? ' — ' + pr : ''}</li>`;
+        }).join('');
+        return items ? `<section><h2>${cut(cat.name || 'Products', 100)}</h2><ul>${items}</ul></section>` : '';
+    }).join('');
+    return `<main><h1>${name}</h1>${about}${contact ? `<p>${contact}</p>` : ''}${cats}</main>`;
 }
 
 // Serve meta-injected HTML for bots visiting storefront subdomains / custom domains
@@ -190,6 +246,12 @@ router.get('/meta', async (req, res) => {
     ${canonical ? `<link rel="canonical" href="${canonical}">` : ''}${jsonLd}`;
 
         html = html.replace(/<title>[^<]*<\/title>/, () => metaTags);
+
+        // Crawler-visible body (React replaces #root as soon as JS runs).
+        if (status === 200 && (product || isHome)) {
+            const bodyHtml = buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome });
+            if (bodyHtml) html = html.replace('<div id="root"></div>', () => `<div id="root">${bodyHtml}</div>`);
+        }
 
         res.status(status);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
