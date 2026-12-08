@@ -6,7 +6,15 @@ router.get('/meta', platformMeta.meta);
 router.get('/platform-sitemap', platformMeta.sitemap);
 const fs = require('fs');
 const path = require('path');
-const { buildProductPath, parseProductIdFromPath } = require('../utils/productSlug');
+const { buildProductPath, parseProductIdFromPath, slugify } = require('../utils/productSlug');
+
+// Stores with fewer visible products than this are kept out of Google (noindex,
+// no sitemap): an empty or test store under our domain only hurts everyone.
+const MIN_PRODUCTS_TO_INDEX = 3;
+// Extra stores to keep out of search, comma-separated subdomains in .env:
+//   SEO_NOINDEX_SUBDOMAINS=sample-store,teststore,lt-small
+const NOINDEX_SUBDOMAINS = new Set(String(process.env.SEO_NOINDEX_SUBDOMAINS || '')
+    .split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
 
 const BOT_AGENTS = [
     // search + social previews (original list)
@@ -41,16 +49,69 @@ const clean = (obj) => JSON.parse(JSON.stringify(obj)); // drops undefined
 const ldScript = (obj) =>
     `\n    <script type="application/ld+json">${JSON.stringify(clean(obj)).replace(/</g, '\\u003c')}</script>`;
 
+const visibleProducts = (config) => ((config && config.products && config.products.categories) || [])
+    .flatMap(c => (c.products || []).filter(p => !p._archived && p.name));
+
+// Categories that get their own URL: /category/<name-slug>. Needs a Latin-letter
+// name (slug), at least one visible product; first one wins if two share a slug.
+function indexableCategories(config) {
+    const seen = new Set(); const out = [];
+    for (const cat of ((config && config.products && config.products.categories) || [])) {
+        const slug = slugify(cat.name || '');
+        if (!slug || seen.has(slug)) continue;
+        const prods = (cat.products || []).filter(p => !p._archived && p.name);
+        if (!prods.length) continue;
+        seen.add(slug); out.push({ cat, slug, prods });
+    }
+    return out;
+}
+
+function isThinStore(store, config) {
+    if (NOINDEX_SUBDOMAINS.has(String(store.subdomain || '').toLowerCase())) return true;
+    if (config && config.profile && config.profile.seoNoIndex === true) return true;
+    return visibleProducts(config).length < MIN_PRODUCTS_TO_INDEX;
+}
+
+const lowPrice = (prods) => {
+    const all = prods.flatMap(p => (p.variations || []).flatMap(v => (v.sizes || []).map(sz => parseFloat(sz.price)))).filter(n => Number.isFinite(n) && n >= 0);
+    return all.length ? Math.min(...all) : null;
+};
+
+function buildBreadcrumbJsonLd(baseUrl, trail) {
+    return {
+        '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+        itemListElement: trail.map((t, i) => ({ '@type': 'ListItem', position: i + 1, name: t.name, item: t.url })),
+    };
+}
+
+function buildCategoryJsonLd({ catEntry, storeName, baseUrl, pageUrl }) {
+    return {
+        '@context': 'https://schema.org',
+        '@graph': [
+            { '@type': 'CollectionPage', '@id': `${pageUrl}#page`, name: `${catEntry.cat.name} - ${storeName}`, url: pageUrl,
+              isPartOf: { '@id': `${baseUrl}/#website` } },
+            { '@type': 'ItemList', itemListElement: catEntry.prods.slice(0, 50).map((p, i) => ({
+                '@type': 'ListItem', position: i + 1, url: `${baseUrl}${buildProductPath(p)}`, name: p.name })) },
+        ],
+    };
+}
+
 function buildStoreJsonLd({ storeName, baseUrl, logo, description, profile }) {
     const social = profile.socialLinks || {};
     const sameAs = ['facebook', 'instagram', 'twitter', 'youtube']
         .map(k => httpsUrl(social[k])).filter(Boolean);
+    // Only what the store owner entered (and the storefront shows). No address -> plain Organization.
+    const t = (v) => (typeof v === 'string' ? v.trim() : '') || undefined;
+    const street = t(profile.storeAddress), city = t(profile.storeCity), region = t(profile.storeState), pin = t(profile.storePincode);
+    const hasAddress = !!(street || city);
     return {
         '@context': 'https://schema.org',
         '@graph': [
             {
-                '@type': 'Organization', '@id': `${baseUrl}/#organization`,
+                '@type': hasAddress ? ['Organization', 'Store'] : 'Organization', '@id': `${baseUrl}/#organization`,
                 name: storeName, url: `${baseUrl}/`,
+                address: hasAddress ? { '@type': 'PostalAddress', streetAddress: street, addressLocality: city, addressRegion: region, postalCode: pin, addressCountry: 'IN' } : undefined,
+                telephone: t(profile.officeNumber), email: t(profile.supportEmail),
                 logo: httpsUrl(logo) || undefined,
                 description: description || undefined,
                 sameAs: sameAs.length ? sameAs : undefined,
@@ -112,7 +173,7 @@ function priceRange(product) {
     return lo === hi ? money(lo) : `${money(lo)} – ${money(hi)}`;
 }
 
-function buildBotBody({ storeName, profile, config, baseUrl, product, isHome }) {
+function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, catEntry }) {
     const name = cut(storeName, 120);
     const nav = `<p><a href="${escHtml(baseUrl)}/">${name}</a></p>`;
     if (product) {
@@ -127,9 +188,17 @@ function buildBotBody({ storeName, profile, config, baseUrl, product, isHome }) 
             `${product.description ? `<p>${cut(product.description, 3000)}</p>` : ''}` +
             `${variants ? `<h2>Options</h2><ul>${variants}</ul>` : ''}${imgs}</article></main>`;
     }
+    if (catEntry) {
+        const items = catEntry.prods.slice(0, 150).map(p => {
+            const pr = priceRange(p);
+            return `<li><a href="${escHtml(baseUrl + buildProductPath(p))}">${cut(p.name, 160)}</a>${pr ? ' — ' + pr : ''}</li>`;
+        }).join('');
+        return `<main>${nav}<h1>${cut(catEntry.cat.name, 120)}</h1><ul>${items}</ul></main>`;
+    }
     if (!isHome) return '';
     const about = profile.aboutUs ? `<p>${cut(profile.aboutUs, 1500)}</p>` : '';
-    const contact = [profile.address, profile.city, profile.phone].filter(Boolean).map(x => cut(x, 200)).join(', ');
+    const contact = [profile.storeAddress, profile.storeCity, profile.storeState, profile.storePincode, profile.officeNumber, profile.supportEmail, profile.supportTime]
+        .filter(x => typeof x === 'string' && x.trim()).map(x => cut(x, 200)).join(', ');
     let count = 0;
     const cats = (config.products?.categories || []).map(cat => {
         const items = (cat.products || []).filter(p => !p._archived && p.name && count < 150).map(p => {
@@ -137,7 +206,10 @@ function buildBotBody({ storeName, profile, config, baseUrl, product, isHome }) 
             const pr = priceRange(p);
             return `<li><a href="${escHtml(baseUrl + buildProductPath(p))}">${cut(p.name, 160)}</a>${pr ? ' — ' + pr : ''}</li>`;
         }).join('');
-        return items ? `<section><h2>${cut(cat.name || 'Products', 100)}</h2><ul>${items}</ul></section>` : '';
+        if (!items) return '';
+        const ce = indexableCategories(config).find(e => e.cat === cat);
+        const title = cut(cat.name || 'Products', 100);
+        return `<section><h2>${ce ? `<a href="${escHtml(baseUrl)}/category/${escHtml(ce.slug)}">${title}</a>` : title}</h2><ul>${items}</ul></section>`;
     }).join('');
     return `<main><h1>${name}</h1>${about}${contact ? `<p>${contact}</p>` : ''}${cats}</main>`;
 }
@@ -179,13 +251,21 @@ router.get('/meta', async (req, res) => {
         const pathKnown = reqPath !== '';
         const isHome = reqPath === '/';
         const isProductPath = reqPath.startsWith('/product/');
+        const isCategoryPath = reqPath.startsWith('/category/');
+        const thin = isThinStore(store, config);
+        let catEntry = null;
+        if (isCategoryPath) {
+            let slug = reqPath.slice('/category/'.length).replace(/\/+$/, '');
+            try { slug = decodeURIComponent(slug); } catch (_) {}
+            catEntry = indexableCategories(config).find(e => e.slug === slug) || null;
+        }
 
-        let product = null;
+        let product = null, productCat = null;
         if (isProductPath) {
             const productId = parseProductIdFromPath(reqPath);
             for (const cat of (config.products?.categories || [])) {
                 product = (cat.products || []).find(p => String(p.id) === String(productId) && !p._archived && p.name);
-                if (product) break;
+                if (product) { productCat = cat; break; }
             }
         }
 
@@ -203,6 +283,26 @@ router.get('/meta', async (req, res) => {
             ogType = 'product';
             canonical = pageUrl; // current slug: old names, bare-ID links and ?utm= variants all consolidate here
             jsonLd = ldScript(buildProductJsonLd({ product, storeName: storeNameRaw, baseUrl, pageUrl }));
+            const pce = productCat ? indexableCategories(config).find(e => e.cat === productCat) : null;
+            jsonLd += ldScript(buildBreadcrumbJsonLd(baseUrl, [
+                { name: storeNameRaw, url: `${baseUrl}/` },
+                ...(pce ? [{ name: pce.cat.name, url: `${baseUrl}/category/${pce.slug}` }] : []),
+                { name: product.name, url: pageUrl },
+            ]));
+        } else if (catEntry) {
+            const pageUrl = `${baseUrl}/category/${catEntry.slug}`;
+            const low = lowPrice(catEntry.prods);
+            const city = (profile.storeCity || '').trim();
+            const firstImg = catEntry.prods.map(p => productImageUrls(p, 1)[0]).find(Boolean);
+            pageTitle = sanitize(`${catEntry.cat.name}${city ? ` in ${city}` : ''} - ${storeNameRaw}`);
+            pageDesc = sanitize(`Shop ${catEntry.cat.name} from ${storeNameRaw}${city ? ` in ${city}` : ''}. ${catEntry.prods.length} product${catEntry.prods.length === 1 ? '' : 's'}${low !== null ? `, from ₹${low}` : ''}.`).substring(0, 160);
+            pageImage = sanitize(firstImg || ogImage);
+            canonical = pageUrl;
+            jsonLd = ldScript(buildCategoryJsonLd({ catEntry, storeName: storeNameRaw, baseUrl, pageUrl }))
+                + ldScript(buildBreadcrumbJsonLd(baseUrl, [{ name: storeNameRaw, url: `${baseUrl}/` }, { name: catEntry.cat.name, url: pageUrl }]));
+        } else if (isCategoryPath) {
+            status = 404;
+            robotsMeta = '<meta name="robots" content="noindex, nofollow">';
         } else if (isProductPath) {
             // /product/<unknown or deleted id>: tell crawlers it is gone instead of
             // serving it as a 200 copy of the homepage (soft-404).
@@ -218,6 +318,7 @@ router.get('/meta', async (req, res) => {
             // Any other path (/cart, /orders, /profile, ...) is an app screen, not content.
             robotsMeta = '<meta name="robots" content="noindex, follow">';
         }
+        if (thin && !robotsMeta) robotsMeta = '<meta name="robots" content="noindex, follow">';
         const pageOgUrl = canonical || `${baseUrl}/`;
 
         // Read storefront index.html and swap its static head tags for the real ones.
@@ -248,8 +349,8 @@ router.get('/meta', async (req, res) => {
         html = html.replace(/<title>[^<]*<\/title>/, () => metaTags);
 
         // Crawler-visible body (React replaces #root as soon as JS runs).
-        if (status === 200 && (product || isHome)) {
-            const bodyHtml = buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome });
+        if (status === 200 && (product || catEntry || isHome)) {
+            const bodyHtml = buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome, catEntry });
             if (bodyHtml) html = html.replace('<div id="root"></div>', () => `<div id="root">${bodyHtml}</div>`);
         }
 
@@ -334,7 +435,8 @@ router.get('/robots', async (req, res) => {
 
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=3600');
-        res.send(`User-agent: *\nAllow: /\n\nSitemap: https://${store.primary_host || host}/sitemap.xml\n`);
+        const thinStore = isThinStore(store, store.config || {});
+        res.send(thinStore ? `User-agent: *\nAllow: /\n` : `User-agent: *\nAllow: /\n\nSitemap: https://${store.primary_host || host}/sitemap.xml\n`);
     } catch (e) {
         console.error('robots error:', e.message);
         res.status(500).send('Error');
@@ -347,6 +449,7 @@ router.get('/sitemap', async (req, res) => {
         const host = cleanHost(req);
         const store = host ? await findPublishedStore(host) : null;
         if (!store) return res.status(404).send('Not found');
+        if (isThinStore(store, store.config || {})) return res.status(404).send('Not found');
 
         const baseUrl = `https://${store.primary_host || host}`;
         // Real change date from the store record, not "today" on every request.
@@ -355,6 +458,10 @@ router.get('/sitemap', async (req, res) => {
 
         const entries = [`  <url>\n    <loc>${xmlEsc(baseUrl + '/')}</loc>\n    <lastmod>${storeLastmod}</lastmod>\n  </url>`];
         const seen = new Set();
+
+        for (const ce of indexableCategories(store.config || {})) {
+            entries.push(`  <url>\n    <loc>${xmlEsc(baseUrl + '/category/' + ce.slug)}</loc>\n    <lastmod>${storeLastmod}</lastmod>\n  </url>`);
+        }
 
         for (const cat of (store.config?.products?.categories || [])) {
             for (const prod of (cat.products || [])) {
