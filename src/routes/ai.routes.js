@@ -5,9 +5,37 @@ const { authenticate } = require('../middleware/auth'); // SEC-027: require tena
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
+// All tenants share one Gemini quota (the platform key). A per-tenant daily cap
+// stops one account from using it up. In-memory: resets on restart, which is
+// fine for a soft limit. Change with AI_DAILY_LIMIT in .env.
+const DAILY_LIMIT = parseInt(process.env.AI_DAILY_LIMIT, 10) || 30;
+const usage = new Map(); // `${tenantId}:${YYYY-MM-DD}` -> count
+const dayKey = (id) => `${id}:${new Date().toISOString().slice(0, 10)}`;
+function takeUse(id) {
+    const k = dayKey(id);
+    const n = usage.get(k) || 0;
+    if (n >= DAILY_LIMIT) return false;
+    usage.set(k, n + 1);
+    if (usage.size > 5000) { // drop old days
+        const today = new Date().toISOString().slice(0, 10);
+        for (const key of usage.keys()) if (!key.endsWith(today)) usage.delete(key);
+    }
+    return true;
+}
+function refundUse(id) {
+    const k = dayKey(id);
+    const n = usage.get(k) || 0;
+    if (n > 0) usage.set(k, n - 1);
+}
+const isQuotaError = (e) => {
+    const m = String((e && (e.message || e.statusText)) || '') + ' ' + String((e && e.status) || '');
+    return /429|quota|RESOURCE_EXHAUSTED|rate.?limit|too many requests/i.test(m);
+};
+
 // SEC-027: Unauthenticated endpoint burned Gemini quota freely.
 // Require a valid tenant JWT so only logged-in Store Builder users can call it.
 router.post('/generate', authenticate, async (req, res) => {
+    let charged = false;
     try {
         const { type, businessType, businessName, productName, targetCustomer, tone, extraContext } = req.body;
 
@@ -81,6 +109,11 @@ Return ONLY a JSON array of 3 strings: ["policy1","policy2","policy3"]`;
                 return res.status(400).json({ success: false, error: 'Invalid type' });
         }
 
+        if (!takeUse(req.tenantId)) {
+            return res.status(429).json({ success: false, error: `You have used today's ${DAILY_LIMIT} AI suggestions. Please try again tomorrow, or write it yourself.` });
+        }
+        charged = true;
+
         // Try models in order until one works
         const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-pro-latest'];
         let result = null;
@@ -99,11 +132,20 @@ Return ONLY a JSON array of 3 strings: ["policy1","policy2","policy3"]`;
         const responseText = result.response.text().trim();
 
         const cleanText = responseText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-        const parsed = JSON.parse(cleanText);
+        let parsed;
+        try { parsed = JSON.parse(cleanText); }
+        catch (_) {
+            refundUse(req.tenantId);
+            return res.status(502).json({ success: false, error: 'The AI gave an unreadable answer. Please press the button once more.' });
+        }
 
         res.json({ success: true, data: parsed });
     } catch (error) {
         console.error('AI generation error:', error.message);
+        if (charged) refundUse(req.tenantId); // a failed try should not cost the tenant one of their suggestions
+        if (isQuotaError(error)) {
+            return res.status(429).json({ success: false, error: 'The AI helper is very busy right now. Please try again in a few minutes, or write it yourself.' });
+        }
         res.status(500).json({ success: false, error: 'AI generation failed. Please try again.' });
     }
 });
