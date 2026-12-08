@@ -168,7 +168,7 @@ router.get('/meta', async (req, res) => {
         const seoKeywords = sanitize(profile.seoKeywords || '');
         const logoUrl = httpsUrl(brand.logoUrl) || httpsUrl(profile.logoUrl);
         const ogImage = logoUrl || 'https://aapnaestore.com/og-default.png';
-        const baseUrl = `https://${host}`;
+        const baseUrl = `https://${store.primary_host || host}`;
 
         // Which page is this? The Worker/nginx must pass the original path as
         // ?path=/product/<slug>-<id> (or an x-forwarded-uri header). If it is
@@ -284,23 +284,35 @@ function cleanHost(req) {
 // Published, non-deleted stores only — same rule the storefront itself uses.
 // Subdomain match is only allowed on our own domain, so bakewala.evil.com
 // can't pull bakewala's sitemap.
+// The store's main address: its verified custom domain (bare, no www) if it
+// has one, otherwise its platform subdomain. Canonical, sitemap and robots all
+// use it, so subdomain / www / custom domain never compete as duplicates.
+const bareHost = (h) => String(h || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
+
 async function findPublishedStore(host) {
     if (host.endsWith('.' + PLATFORM_DOMAIN)) {
         const sub = host.slice(0, -(PLATFORM_DOMAIN.length + 1));
         if (!sub || sub.includes('.')) return null;
         const r = await pool.query(
-            `SELECT config, store_name, subdomain, updated_at FROM stores
-             WHERE subdomain = $1 AND status = 'published' AND deleted_at IS NULL LIMIT 1`, [sub]);
-        return r.rows[0] || null;
+            `SELECT s.config, s.store_name, s.subdomain, s.updated_at,
+                    (SELECT sdc.custom_domain FROM store_domain_config sdc
+                      WHERE sdc.store_id = s.id AND sdc.dns_status = 'verified' LIMIT 1) AS custom_domain
+             FROM stores s
+             WHERE s.subdomain = $1 AND s.status = 'published' AND s.deleted_at IS NULL LIMIT 1`, [sub]);
+        const row = r.rows[0] || null;
+        if (row) row.primary_host = HOST_RE.test(bareHost(row.custom_domain)) ? bareHost(row.custom_domain) : host;
+        return row;
     }
     const clean = host.replace(/^www\./, '');
     const r = await pool.query(
-        `SELECT s.config, s.store_name, s.subdomain, s.updated_at
+        `SELECT s.config, s.store_name, s.subdomain, s.updated_at, sdc.custom_domain
          FROM stores s JOIN store_domain_config sdc ON sdc.store_id = s.id
          WHERE sdc.custom_domain IN ($1, $2) AND sdc.dns_status = 'verified'
            AND s.status = 'published' AND s.deleted_at IS NULL LIMIT 1`,
         [clean, `www.${clean}`]);
-    return r.rows[0] || null;
+    const row = r.rows[0] || null;
+    if (row) row.primary_host = HOST_RE.test(bareHost(row.custom_domain)) ? bareHost(row.custom_domain) : clean;
+    return row;
 }
 
 const isoDay = (d) => (d ? new Date(d) : new Date()).toISOString().split('T')[0];
@@ -317,11 +329,12 @@ function productImageUrls(prod, max = 3) {
 router.get('/robots', async (req, res) => {
     try {
         const host = cleanHost(req);
-        if (!host || !(await findPublishedStore(host))) return res.status(404).send('Not found');
+        const store = host ? await findPublishedStore(host) : null;
+        if (!store) return res.status(404).send('Not found');
 
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=3600');
-        res.send(`User-agent: *\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`);
+        res.send(`User-agent: *\nAllow: /\n\nSitemap: https://${store.primary_host || host}/sitemap.xml\n`);
     } catch (e) {
         console.error('robots error:', e.message);
         res.status(500).send('Error');
@@ -335,7 +348,7 @@ router.get('/sitemap', async (req, res) => {
         const store = host ? await findPublishedStore(host) : null;
         if (!store) return res.status(404).send('Not found');
 
-        const baseUrl = `https://${host}`;
+        const baseUrl = `https://${store.primary_host || host}`;
         // Real change date from the store record, not "today" on every request.
         // Google stops trusting lastmod once it sees it lie, so don't fake it.
         const storeLastmod = isoDay(store.updated_at);
