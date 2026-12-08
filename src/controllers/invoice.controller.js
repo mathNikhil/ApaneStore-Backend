@@ -16,7 +16,7 @@ const getSeller = async () => {
     gstin: s.gstin || 'Applied For',
     pan: s.pan || '',
     udyam: 'UDYAM-DL-06-0221356',
-    email: 'aapnaestore@gmail.com',
+    email: 'hello@aapnaestore.com',
     phone: '+91 9818410640',
     sac: s.hsn_code || '997331',
     gstRate: parseFloat(s.gst_rate || 18),
@@ -254,7 +254,7 @@ const generateInvoicePDF = (invoice, subscription, store, tenant, seller) => {
       drawLine(doc, footerY);
       doc.rect(40, footerY + 1, 515, 55).fill('#f2f4f7');
       doc.fillColor('#556067').font('Helvetica').fontSize(7)
-        .text('This invoice is issued by Nikhil Mathur HUF operating as AapnaEstore. For queries contact: aapnaestore@gmail.com | +91 9818410640', 45, footerY + 8, { width: 505, align: 'center' })
+        .text('This invoice is issued by Nikhil Mathur HUF operating as AapnaEstore. For queries contact: hello@aapnaestore.com | +91 9818410640', 45, footerY + 8, { width: 505, align: 'center' })
         .text('AapnaEstore is a software platform only. It does not handle, process, or hold any payments on behalf of store owners.', 45, footerY + 20, { width: 505, align: 'center' })
         .text(`© ${new Date().getFullYear()} Nikhil Mathur HUF. All rights reserved. | aapnaestore.com`, 45, footerY + 32, { width: 505, align: 'center' });
 
