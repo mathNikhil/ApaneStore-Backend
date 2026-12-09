@@ -8,6 +8,7 @@ router.get('/platform-sitemap', platformMeta.sitemap);
 const fs = require('fs');
 const path = require('path');
 const { buildProductPath, parseProductIdFromPath, slugify } = require('../utils/productSlug');
+const profilePagesUtil = require('../utils/profilePages');
 
 // Stores with fewer visible products than this are kept out of Google (noindex,
 // no sitemap): an empty or test store under our domain only hurts everyone.
@@ -185,6 +186,18 @@ function priceRange(product) {
     return lo === hi ? money(lo) : `${money(lo)} – ${money(hi)}`;
 }
 
+function buildProfilePageBody({ storeName, baseUrl, profile, page }) {
+    const parts = profilePagesUtil.pageParts(page, profile);
+    const nav = `<p><a href="${escHtml(baseUrl)}/">${cut(storeName, 120)}</a></p>`;
+    const imgs = (parts.images || []).map(u => `<img src="${escHtml(u)}" alt="${cut(storeName, 100)} - ${cut(page.title, 60)}" width="800" loading="lazy">`).join('');
+    const lines = (parts.lines || []).length ? `<ul>${parts.lines.map(l => `<li>${cut(l, 400)}</li>`).join('')}</ul>` : '';
+    const paras = (parts.paragraphs || []).filter(Boolean).map(t => `<p>${cut(t, 6000)}</p>`).join('');
+    const faq = (parts.faq || []).map(f => `<h2>${cut(f.q, 300)}</h2><p>${cut(f.a, 2000)}</p>`).join('');
+    const others = profilePagesUtil.availablePages(profile).filter(pg => pg.id !== page.id)
+        .map(pg => `<li><a href="${escHtml(baseUrl)}/profile/${pg.slug}">${cut(pg.title, 80)}</a></li>`).join('');
+    return `<main>${nav}<article><h1>${cut(page.title, 120)}</h1>${imgs}${lines}${paras}${faq}</article>${others ? `<nav><ul>${others}</ul></nav>` : ''}</main>`;
+}
+
 function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, catEntry, reviews }) {
     const name = cut(storeName, 120);
     const nav = `<p><a href="${escHtml(baseUrl)}/">${name}</a></p>`;
@@ -225,7 +238,9 @@ function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, ca
         const title = cut(cat.name || 'Products', 100);
         return `<section><h2>${ce ? `<a href="${escHtml(baseUrl)}/category/${escHtml(ce.slug)}">${title}</a>` : title}</h2><ul>${items}</ul></section>`;
     }).join('');
-    return `<main><h1>${name}</h1>${about}${contact ? `<p>${contact}</p>` : ''}${cats}<p>Built with <a href="https://aapnaestore.com/profile/aboutus">AapnaEstore</a></p></main>`;
+    const pageLinks = profilePagesUtil.availablePages(profile)
+        .map(pg => `<li><a href="${escHtml(baseUrl)}/profile/${pg.slug}">${cut(pg.title, 80)}</a></li>`).join('');
+    return `<main><h1>${name}</h1>${about}${contact ? `<p>${contact}</p>` : ''}${cats}${pageLinks ? `<nav aria-label="Store pages"><ul>${pageLinks}</ul></nav>` : ''}<p>Built with <a href="https://aapnaestore.com/profile/aboutus">AapnaEstore</a></p></main>`;
 }
 
 // Serve meta-injected HTML for bots visiting storefront subdomains / custom domains
@@ -266,6 +281,14 @@ router.get('/meta', async (req, res) => {
         const isHome = reqPath === '/';
         const isProductPath = reqPath.startsWith('/product/');
         const isCategoryPath = reqPath.startsWith('/category/');
+        const isProfilePagePath = reqPath.startsWith('/profile/');
+        let profilePageEntry = null;
+        if (isProfilePagePath) {
+            let pslug = reqPath.slice('/profile/'.length).replace(/\/+$/, '');
+            try { pslug = decodeURIComponent(pslug); } catch (_) {}
+            const pg = profilePagesUtil.pageBySlug(pslug);
+            if (pg && profilePagesUtil.pageHasContent(pg.id, profile)) profilePageEntry = pg;
+        }
         const thin = isThinStore(store, config);
         let catEntry = null;
         if (isCategoryPath) {
@@ -315,6 +338,24 @@ router.get('/meta', async (req, res) => {
             canonical = pageUrl;
             jsonLd = ldScript(buildCategoryJsonLd({ catEntry, storeName: storeNameRaw, baseUrl, pageUrl }))
                 + ldScript(buildBreadcrumbJsonLd(baseUrl, [{ name: storeNameRaw, url: `${baseUrl}/` }, { name: catEntry.cat.name, url: pageUrl }]));
+        } else if (profilePageEntry) {
+            const pageUrl = `${baseUrl}/profile/${profilePageEntry.slug}`;
+            const parts = profilePagesUtil.pageParts(profilePageEntry, profile);
+            pageTitle = sanitize(`${profilePageEntry.title} - ${storeNameRaw}`);
+            pageDesc = sanitize(profilePagesUtil.firstText(parts)).substring(0, 160) || pageDesc;
+            canonical = pageUrl;
+            if (parts.images && parts.images[0]) pageImage = sanitize(parts.images[0]);
+            jsonLd = ldScript(buildBreadcrumbJsonLd(baseUrl, [{ name: storeNameRaw, url: `${baseUrl}/` }, { name: profilePageEntry.title, url: pageUrl }]));
+            if (parts.faq && parts.faq.length) {
+                jsonLd += ldScript({
+                    '@context': 'https://schema.org', '@type': 'FAQPage',
+                    mainEntity: parts.faq.slice(0, 50).map(f => ({ '@type': 'Question', name: String(f.q).substring(0, 300), acceptedAnswer: { '@type': 'Answer', text: String(f.a).substring(0, 2000) } })),
+                });
+            }
+        } else if (isProfilePagePath) {
+            // /profile/<unknown or empty page>: gone, not a copy of the homepage.
+            status = 404;
+            robotsMeta = '<meta name="robots" content="noindex, nofollow">';
         } else if (isCategoryPath) {
             status = 404;
             robotsMeta = '<meta name="robots" content="noindex, nofollow">';
@@ -364,8 +405,10 @@ router.get('/meta', async (req, res) => {
         html = html.replace(/<title>[^<]*<\/title>/, () => metaTags);
 
         // Crawler-visible body (React replaces #root as soon as JS runs).
-        if (status === 200 && (product || catEntry || isHome)) {
-            const bodyHtml = buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome, catEntry, reviews: productReviews });
+        if (status === 200 && (product || catEntry || isHome || profilePageEntry)) {
+            const bodyHtml = profilePageEntry
+                ? buildProfilePageBody({ storeName: storeNameRaw, baseUrl, profile, page: profilePageEntry })
+                : buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome, catEntry, reviews: productReviews });
             if (bodyHtml) html = html.replace('<div id="root"></div>', () => `<div id="root">${bodyHtml}</div>`);
         }
 
@@ -476,6 +519,10 @@ router.get('/sitemap', async (req, res) => {
 
         for (const ce of indexableCategories(store.config || {})) {
             entries.push(`  <url>\n    <loc>${xmlEsc(baseUrl + '/category/' + ce.slug)}</loc>\n    <lastmod>${storeLastmod}</lastmod>\n  </url>`);
+        }
+
+        for (const pg of profilePagesUtil.availablePages((store.config || {}).profile || {})) {
+            entries.push(`  <url>\n    <loc>${xmlEsc(baseUrl + '/profile/' + pg.slug)}</loc>\n    <lastmod>${storeLastmod}</lastmod>\n  </url>`);
         }
 
         for (const cat of (store.config?.products?.categories || [])) {
