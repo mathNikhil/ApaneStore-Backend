@@ -585,6 +585,7 @@ app.use('/api/store/:storeId/slots', require('./routes/slots.routes'));
 app.use('/api/store/:storeId/staff', require('./routes/staff.routes'));
 app.use('/api/store/:storeId/inventory', require('./routes/inventory.routes'));
 app.use('/api/store/:storeId/orders', customerOrderRoutes);
+app.use('/api/store/:storeId/reviews', require('./routes/review.routes'));
 app.use('/api/store/:storeId/customers/me', customerProfileRoutes);
 app.use('/api/store/:storeId', require('./routes/customerSocialAuth.routes'));
 app.use('/api/public', publicRoutes);

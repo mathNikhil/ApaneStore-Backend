@@ -34,6 +34,7 @@ class StoreController {
                 orderSettings,
                 profileSettings,
                 returnSettings,
+                reviewSettings,
                 images,
             } = req.body;
 
@@ -74,6 +75,7 @@ class StoreController {
                 order: orderSettings,
                 profile: profileSettings,
                 return: returnSettings,
+                reviews: reviewSettings,
                 images,
             };
 
@@ -135,6 +137,7 @@ class StoreController {
                 orderSettings,
                 profileSettings,
                 returnSettings,
+                reviewSettings,
                 images,
                 status,
                 lastBuilderStep,
@@ -268,6 +271,7 @@ class StoreController {
                 order: orderSettings !== undefined ? orderSettings : existingConfig.order,
                 profile: profileSettings !== undefined ? profileSettings : existingConfig.profile,
                 return: returnSettings !== undefined ? returnSettings : existingConfig.return,
+                reviews: reviewSettings !== undefined ? reviewSettings : existingConfig.reviews,
                 images: images !== undefined ? images : existingConfig.images,
             };
 
@@ -287,6 +291,29 @@ class StoreController {
             );
 
             logger.info(`✅ Store updated: ${id}`);
+
+            // Products removed from the store take their reviews with them.
+            // Guarded: only when a real product list was sent; archived products stay in the list.
+            try {
+                if (categories !== undefined && Array.isArray(categories)) {
+                    const collect = (cats) => {
+                        const out = new Set();
+                        (cats || []).forEach(c => (c && c.products || []).forEach(pr => { if (pr && pr.id !== undefined && pr.id !== null) out.add(String(pr.id)); }));
+                        return out;
+                    };
+                    const before = collect(existingProducts.categories);
+                    const after = collect(categories);
+                    if (after.size > 0 && before.size > 0) {
+                        const removed = [...before].filter(x => !after.has(x));
+                        if (removed.length) {
+                            const ReviewController = require('./review.controller');
+                            await ReviewController.purgeRemovedProducts(id, removed);
+                        }
+                    }
+                }
+            } catch (e) {
+                logger.warn(`⚠️ Review purge skipped for store ${id}: ${e.message}`);
+            }
 
             // Auto-sync inventory whenever store config is saved
             try {

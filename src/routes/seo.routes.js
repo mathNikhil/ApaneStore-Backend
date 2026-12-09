@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
+const ReviewController = require('../controllers/review.controller');
 const platformMeta = require('../utils/platformMeta');
 router.get('/meta', platformMeta.meta);
 router.get('/platform-sitemap', platformMeta.sitemap);
@@ -125,7 +126,7 @@ function buildStoreJsonLd({ storeName, baseUrl, logo, description, profile }) {
     };
 }
 
-function buildProductJsonLd({ product, storeName, baseUrl, pageUrl }) {
+function buildProductJsonLd({ product, storeName, baseUrl, pageUrl, reviews }) {
     const prices = (product.variations || [])
         .flatMap(v => (v.sizes || []).map(sz => parseFloat(sz.price)))
         .filter(n => Number.isFinite(n) && n >= 0);
@@ -152,6 +153,17 @@ function buildProductJsonLd({ product, storeName, baseUrl, pageUrl }) {
         sku: String(product.id),
         url: pageUrl,
         offers,
+        // Customer star rating, only when real reviews exist. They are shown on the same page.
+        aggregateRating: reviews && reviews.count > 0 ? {
+            '@type': 'AggregateRating', ratingValue: String(reviews.average), reviewCount: reviews.count, bestRating: '5', worstRating: '1',
+        } : undefined,
+        review: reviews && reviews.reviews.length ? reviews.reviews.map(r => ({
+            '@type': 'Review',
+            author: { '@type': 'Person', name: r.name },
+            datePublished: new Date(r.createdAt).toISOString().slice(0, 10),
+            reviewRating: { '@type': 'Rating', ratingValue: String(r.rating), bestRating: '5', worstRating: '1' },
+            reviewBody: r.comment ? String(r.comment).substring(0, 500) : undefined,
+        })) : undefined,
     };
 }
 
@@ -173,7 +185,7 @@ function priceRange(product) {
     return lo === hi ? money(lo) : `${money(lo)} – ${money(hi)}`;
 }
 
-function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, catEntry }) {
+function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, catEntry, reviews }) {
     const name = cut(storeName, 120);
     const nav = `<p><a href="${escHtml(baseUrl)}/">${name}</a></p>`;
     if (product) {
@@ -186,7 +198,9 @@ function buildBotBody({ storeName, profile, config, baseUrl, product, isHome, ca
         }).join('');
         return `<main>${nav}<article><h1>${cut(product.name, 160)}</h1>${price ? `<p>Price: ${price}</p>` : ''}` +
             `${product.description ? `<p>${cut(product.description, 3000)}</p>` : ''}` +
-            `${variants ? `<h2>Options</h2><ul>${variants}</ul>` : ''}${imgs}</article></main>`;
+            `${variants ? `<h2>Options</h2><ul>${variants}</ul>` : ''}` +
+            `${reviews && reviews.count > 0 ? `<h2>Customer reviews</h2><p>Rated ${reviews.average} out of 5 from ${reviews.count} review${reviews.count === 1 ? '' : 's'}.</p><ul>${reviews.reviews.map(r => `<li>${cut(r.name, 40)}, ${r.rating}/5${r.comment ? ': ' + cut(r.comment, 400) : ''}</li>`).join('')}</ul>` : ''}` +
+            `${imgs}</article></main>`;
     }
     if (catEntry) {
         const items = catEntry.prods.slice(0, 150).map(p => {
@@ -260,7 +274,7 @@ router.get('/meta', async (req, res) => {
             catEntry = indexableCategories(config).find(e => e.slug === slug) || null;
         }
 
-        let product = null, productCat = null;
+        let product = null, productCat = null, productReviews = null;
         if (isProductPath) {
             const productId = parseProductIdFromPath(reqPath);
             for (const cat of (config.products?.categories || [])) {
@@ -282,7 +296,8 @@ router.get('/meta', async (req, res) => {
             pageImage = sanitize(firstImg || ogImage);
             ogType = 'product';
             canonical = pageUrl; // current slug: old names, bare-ID links and ?utm= variants all consolidate here
-            jsonLd = ldScript(buildProductJsonLd({ product, storeName: storeNameRaw, baseUrl, pageUrl }));
+            productReviews = store.id ? await ReviewController.snapshot(store.id, product.id) : null;
+            jsonLd = ldScript(buildProductJsonLd({ product, storeName: storeNameRaw, baseUrl, pageUrl, reviews: productReviews }));
             const pce = productCat ? indexableCategories(config).find(e => e.cat === productCat) : null;
             jsonLd += ldScript(buildBreadcrumbJsonLd(baseUrl, [
                 { name: storeNameRaw, url: `${baseUrl}/` },
@@ -350,7 +365,7 @@ router.get('/meta', async (req, res) => {
 
         // Crawler-visible body (React replaces #root as soon as JS runs).
         if (status === 200 && (product || catEntry || isHome)) {
-            const bodyHtml = buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome, catEntry });
+            const bodyHtml = buildBotBody({ storeName: storeNameRaw, profile, config, baseUrl, product, isHome, catEntry, reviews: productReviews });
             if (bodyHtml) html = html.replace('<div id="root"></div>', () => `<div id="root">${bodyHtml}</div>`);
         }
 
@@ -395,7 +410,7 @@ async function findPublishedStore(host) {
         const sub = host.slice(0, -(PLATFORM_DOMAIN.length + 1));
         if (!sub || sub.includes('.')) return null;
         const r = await pool.query(
-            `SELECT s.config, s.store_name, s.subdomain, s.updated_at,
+            `SELECT s.id, s.config, s.store_name, s.subdomain, s.updated_at,
                     (SELECT sdc.custom_domain FROM store_domain_config sdc
                       WHERE sdc.store_id = s.id AND sdc.dns_status = 'verified' LIMIT 1) AS custom_domain
              FROM stores s
@@ -406,7 +421,7 @@ async function findPublishedStore(host) {
     }
     const clean = host.replace(/^www\./, '');
     const r = await pool.query(
-        `SELECT s.config, s.store_name, s.subdomain, s.updated_at, sdc.custom_domain
+        `SELECT s.id, s.config, s.store_name, s.subdomain, s.updated_at, sdc.custom_domain
          FROM stores s JOIN store_domain_config sdc ON sdc.store_id = s.id
          WHERE sdc.custom_domain IN ($1, $2) AND sdc.dns_status = 'verified'
            AND s.status = 'published' AND s.deleted_at IS NULL LIMIT 1`,
