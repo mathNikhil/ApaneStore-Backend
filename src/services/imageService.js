@@ -58,6 +58,8 @@ class ImageService {
             folderPath = referenceId
                 ? `tenants/${tenantId}/stores/${storeId}/staff/${referenceId}`
                 : `tenants/${tenantId}/stores/${storeId}/staff`;
+        } else if (imageType === 'PAGE_IMAGE') {
+            folderPath = `tenants/${tenantId}/stores/${storeId}/pages`;
         } else {
             throw new Error(`Unknown image type: ${imageType}`);
         }

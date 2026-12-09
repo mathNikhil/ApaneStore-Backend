@@ -66,6 +66,15 @@ const IMAGE_REQUIREMENTS = {
             allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'],
         },
         processing: { width: 120, height: 120, fit: 'cover', quality: 55 }
+    },
+    PAGE_IMAGE: {
+        // Pictures on store profile pages (About Us etc.).
+        display: { hint: 'Any ratio • Max 3MB • JPG/PNG/WebP' },
+        validation: {
+            maxSize: 3 * 1024 * 1024,
+            allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+        },
+        processing: { width: 1400, height: 1400, fit: 'inside' }
     }
 };
 

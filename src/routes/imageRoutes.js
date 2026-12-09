@@ -118,6 +118,17 @@ router.post(
     ImageController.uploadImage
 );
 
+// ==================== PROFILE PAGE IMAGES (STEP 7 store builder) ====================
+// reference_id = page key (about, returns, ...). URL saved in profile.pages in the config blob
+router.post(
+    '/:tenantId/:storeId/images/page',
+    uploadSingle('image'),
+    handleMulterError,
+    (req, res, next) => { req.imageType = 'PAGE_IMAGE'; next(); },
+    validateSingleImage,
+    ImageController.uploadImage
+);
+
 // ==================== PRODUCT SPECIFIC ROUTES ====================
 router.get('/products/:productId/images', ImageController.getProductImages);
 

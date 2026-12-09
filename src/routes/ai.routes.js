@@ -105,6 +105,35 @@ Include return window, conditions, process. Keep each under 150 words. Professio
 Return ONLY a JSON array of 3 strings: ["policy1","policy2","policy3"]`;
                 break;
 
+            case 'privacy_policy':
+                prompt = `Write a plain-language Privacy Policy for "${businessName}", a ${businessType} online store in India.${extraContext ? ` Facts: ${extraContext}.` : ''}
+Cover: what customer details are collected (name, phone, address, email, order history), why (to process orders and deliveries), who it is shared with (delivery partners, payment providers), how long it is kept, how a customer can ask to see or delete their data, and how to contact the store. Do not invent company details. Under 350 words, short paragraphs.
+Return ONLY a JSON object: {"about":"full policy text here"}`;
+                break;
+
+            case 'terms_conditions':
+                prompt = `Write plain-language Terms & Conditions for "${businessName}", a ${businessType} online store in India.${extraContext ? ` Facts: ${extraContext}.` : ''}
+Cover: use of the store, product information and prices, order acceptance, payment, delivery, returns pointer, limits of liability, governing law (India), contact. Do not invent company details. Under 400 words, short paragraphs.
+Return ONLY a JSON object: {"about":"full terms text here"}`;
+                break;
+
+            case 'grievance_note':
+                prompt = `Write a short note (60-90 words) for the Grievance Redressal page of "${businessName}", an Indian online store. Say that a customer can write to the grievance officer shown on the page, that the complaint is acknowledged within 48 hours and a resolution is given within one month. Do not invent a name, phone or email.
+Return ONLY a JSON object: {"about":"note text here"}`;
+                break;
+
+            case 'faq_answer':
+                prompt = `Write a clear, honest answer (40-80 words) to this customer question for "${businessName}", a ${businessType} online store: "${productName}".${extraContext ? ` Facts: ${extraContext}.` : ''}
+Do not invent specific prices, timelines or policies; keep it general where facts are missing.
+Return ONLY a JSON object: {"about":"answer text here"}`;
+                break;
+
+            case 'refund_policy':
+                prompt = `Write a combined Returns, Exchange, Refund & Cancellation policy for "${businessName}", a ${businessType} store in India.${extraContext ? ` Facts: ${extraContext}.` : ''}
+Use four short labelled parts: Returns, Exchange, Refunds (how and how long), Order cancellation. Keep it under 250 words, customer-friendly. Put simple placeholders like [7 days] where the store must choose a number.
+Return ONLY a JSON object: {"about":"full policy text here"}`;
+                break;
+
             default:
                 return res.status(400).json({ success: false, error: 'Invalid type' });
         }
