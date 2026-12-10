@@ -117,7 +117,7 @@ async function productReport(c, p, branch, range) {
       SELECT pkey, (array_agg(pname ORDER BY created_at DESC))[1] AS name,
              sum(qty) AS units, sum(line_total) AS revenue, count(DISTINCT oid)::int AS orders
       FROM lines WHERE pkey IS NOT NULL
-      GROUP BY pkey ORDER BY revenue DESC, units DESC LIMIT 10`, params);
+      GROUP BY pkey ORDER BY revenue DESC, units DESC LIMIT 50`, params);
 
     const areas = await c.query(`${cte}
       SELECT trim(delivery_address->>'pincode') AS pincode,
@@ -127,7 +127,7 @@ async function productReport(c, p, branch, range) {
       FROM inr
       WHERE NOT st = ANY(${LOST}) AND jsonb_typeof(delivery_address)='object'
         AND trim(coalesce(delivery_address->>'pincode','')) <> ''
-      GROUP BY 1 ORDER BY orders DESC, value DESC LIMIT 8`, params);
+      GROUP BY 1 ORDER BY orders DESC, value DESC LIMIT 30`, params);
 
     const cities = await c.query(`${cte}
       SELECT initcap(lower(trim(delivery_address->>'city'))) AS city,
@@ -135,7 +135,7 @@ async function productReport(c, p, branch, range) {
       FROM inr
       WHERE NOT st = ANY(${LOST}) AND jsonb_typeof(delivery_address)='object'
         AND trim(coalesce(delivery_address->>'city','')) <> ''
-      GROUP BY 1 ORDER BY orders DESC, value DESC LIMIT 6`, params);
+      GROUP BY 1 ORDER BY orders DESC, value DESC LIMIT 20`, params);
 
     const noAddr = await c.query(`${cte}
       SELECT count(*)::int AS n FROM inr
@@ -152,9 +152,11 @@ async function productReport(c, p, branch, range) {
       FROM inr WHERE NOT st = ANY(${LOST}) GROUP BY 1 ORDER BY orders DESC`, params);
 
     const daily = await c.query(`${cte}
-      SELECT local_ts::date AS day, count(*)::int AS orders,
+      SELECT local_ts::date AS day,
+             count(*) FILTER (WHERE NOT st = ANY(${LOST}))::int AS orders,
+             count(*) FILTER (WHERE st = ANY(${LOST}))::int AS cancelled,
              coalesce(sum(total_amount) FILTER (WHERE st = ANY(${COMPLETED})),0) AS sales
-      FROM inr WHERE NOT st = ANY(${LOST}) GROUP BY 1 ORDER BY 1`, params);
+      FROM inr GROUP BY 1 ORDER BY 1`, params);
 
     const weekday = await c.query(`${cte}
       SELECT extract(isodow FROM local_ts)::int AS dow, count(*)::int AS orders
@@ -214,7 +216,7 @@ async function productReport(c, p, branch, range) {
         },
         payment_mix: payments.rows.map((r) => ({ method: r.method, orders: r.orders, value: num(r.value) })),
         order_types: types.rows.map((r) => ({ type: r.type, orders: r.orders })),
-        daily: daily.rows.map((r) => ({ day: fmtDay(r.day), orders: r.orders, sales: num(r.sales) })),
+        daily: daily.rows.map((r) => ({ day: fmtDay(r.day), orders: r.orders, cancelled: r.cancelled, sales: num(r.sales) })),
         weekday: weekday.rows.map((r) => ({ dow: r.dow, orders: r.orders })),
         customers: { total: cu.total, returning: cu.returning, new: cu.total - cu.returning },
         delivery_speed: sp.n ? { delivered_orders: sp.n, avg_hours: Math.round(num(sp.avg_h) * 10) / 10, median_hours: Math.round(num(sp.median_h) * 10) / 10 } : null,
@@ -264,7 +266,7 @@ async function serviceReport(c, p, branch, range, todayIST) {
                  WHERE i->>'productId' = b.product_id LIMIT 1) AS name
         ${bj} AND b.status <> 'cancelled' AND b.product_id IS NOT NULL
       ) t
-      GROUP BY product_id ORDER BY completed DESC, bookings DESC LIMIT 10`, params);
+      GROUP BY product_id ORDER BY completed DESC, bookings DESC LIMIT 30`, params);
 
     const staff = await c.query(`
       SELECT b.staff_id, coalesce(sm.name, nullif(b.requested_staff_name,''), 'Not assigned') AS staff_name,
@@ -276,7 +278,7 @@ async function serviceReport(c, p, branch, range, todayIST) {
       LEFT JOIN service.staff_members sm ON sm.id = b.staff_id
       WHERE b.store_id = $1 AND b.booking_date >= $2::date AND b.booking_date <= $3::date
         ${branch ? 'AND o.branch_id = $4' : ''} AND b.status <> 'cancelled'
-      GROUP BY b.staff_id, 2 ORDER BY completed DESC, bookings DESC LIMIT 12`, params);
+      GROUP BY b.staff_id, 2 ORDER BY completed DESC, bookings DESC LIMIT 30`, params);
 
     const weekday = await c.query(`SELECT extract(isodow FROM b.booking_date)::int AS dow, count(*)::int AS bookings
       ${bj} AND b.status <> 'cancelled' GROUP BY 1 ORDER BY 1`, params);
@@ -284,9 +286,13 @@ async function serviceReport(c, p, branch, range, todayIST) {
       ${bj} AND b.status <> 'cancelled' GROUP BY 1 ORDER BY 1`, params);
     const types = await c.query(`SELECT b.service_type AS type, count(*)::int AS bookings
       ${bj} AND b.status <> 'cancelled' GROUP BY 1 ORDER BY 2 DESC`, params);
-    const daily = await c.query(`SELECT b.booking_date AS day, count(*)::int AS bookings,
+    const daily = await c.query(`SELECT b.booking_date AS day,
+        count(*) FILTER (WHERE b.status <> 'cancelled')::int AS bookings,
+        count(*) FILTER (WHERE b.status = 'completed')::int AS completed,
+        count(*) FILTER (WHERE b.status = 'cancelled')::int AS cancelled,
+        count(*) FILTER (WHERE b.status = 'no_show')::int AS no_show,
         coalesce(sum(b.computed_price) FILTER (WHERE b.status='completed'),0) AS revenue
-      ${bj} AND b.status <> 'cancelled' GROUP BY 1 ORDER BY 1`, params);
+      ${bj} GROUP BY 1 ORDER BY 1`, params);
 
     const clients = await c.query(`WITH who AS (
         SELECT DISTINCT coalesce(o.customer_id::text, o.customer_phone) AS k ${bj} AND b.status <> 'cancelled'
@@ -325,7 +331,7 @@ async function serviceReport(c, p, branch, range, todayIST) {
         weekday: weekday.rows.map((r) => ({ dow: r.dow, bookings: r.bookings })),
         hours: hours.rows.map((r) => ({ hour: r.hour, bookings: r.bookings })),
         service_type: types.rows.map((r) => ({ type: r.type, bookings: r.bookings })),
-        daily: daily.rows.map((r) => ({ day: fmtDay(r.day), bookings: r.bookings, revenue: num(r.revenue) })),
+        daily: daily.rows.map((r) => ({ day: fmtDay(r.day), bookings: r.bookings, completed: r.completed, cancelled: r.cancelled, no_show: r.no_show, revenue: num(r.revenue) })),
         clients: { total: cl.total, returning: cl.returning, new: cl.total - cl.returning },
         attention: { bookings_to_close: a.to_close, unassigned_upcoming: a.unassigned },
     };
