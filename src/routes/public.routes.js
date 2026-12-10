@@ -11,10 +11,24 @@ router.get('/guides/:slug', (req, res) => {
         published: g.published, updated: g.updated, blocks: g.blocks } });
 });
 
-router.get('/store/:subdomain', PublicStoreController.getBySubdomain);
+// Browsers (and a CDN, if one is added) may reuse these answers briefly and refresh
+// them in the background. Same 30 s freshness the server cache already uses, so an
+// owner's edit still appears within about 30 s.
+const storefrontCache = (req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=300');
+    // Never let a "not found" or an error be reused: a store published a moment ago must show up.
+    const send = res.json.bind(res);
+    res.json = (body) => {
+        if (res.statusCode !== 200) res.setHeader('Cache-Control', 'no-store');
+        return send(body);
+    };
+    next();
+};
+
+router.get('/store/:subdomain', storefrontCache, PublicStoreController.getBySubdomain);
 
 // Lazy-loaded catalog: products, categories, stockMap — fetched after shell paint
-router.get('/store/:subdomain/catalog', PublicStoreController.getCatalog);
+router.get('/store/:subdomain/catalog', storefrontCache, PublicStoreController.getCatalog);
 
 
 // Resolve delivery zone by pincode — called from storefront when customer enters pincode

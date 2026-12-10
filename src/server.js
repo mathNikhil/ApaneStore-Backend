@@ -241,6 +241,9 @@ app.use(cors({
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    // Let browsers remember the OPTIONS check for a day instead of repeating it
+    // before every API call (each repeat costs a full round trip on mobile data).
+    maxAge: 86400,
 }));
 app.use('/api/public', publicLimiter);
 app.use('/api', generalLimiter);
@@ -294,10 +297,21 @@ app.use('/uploads/tenants', async (req, res, next) => {
         }
     }
     next();
-}, express.static(path.join(__dirname, '../uploads/tenants')));
+}, express.static(path.join(__dirname, '../uploads/tenants'), {
+    // Uploaded files carry a timestamp in their name (logo_1788170771363.png), so a
+    // new upload is a new URL and the old one never changes: cache it for a year.
+    // Anything else gets a short cache so an overwritten file shows up soon.
+    setHeaders: (res, filePath) => {
+        if (/_\d{10,}\./.test(path.basename(filePath))) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+            res.setHeader('Cache-Control', 'public, max-age=300');
+        }
+    },
+}));
 
 // ✅ NEW — serve WhatsApp Market uploaded images (public)
-app.use('/uploads/market', express.static(path.join(__dirname, '../public/uploads/market')));
+app.use('/uploads/market', express.static(path.join(__dirname, '../public/uploads/market'), { maxAge: '1h' }));
 
 // Health check
 app.get('/health', (req, res) => {
