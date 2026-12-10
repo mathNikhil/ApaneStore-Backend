@@ -58,8 +58,15 @@ class ImageController {
             const results = [];
             const errors = [];
 
+            // Only save files that passed validation AND were resized/re-encoded
+            // by validateMultipleImages. Looping over req.files here used to save
+            // the raw original of any file that failed validation (e.g. a 5MB
+            // phone photo), which is what made product galleries so heavy.
+            const validated = (req.imageValidations || []).map(v => v.file);
+            (req.imageErrors || []).forEach(e => errors.push({ filename: e.filename, error: e.error }));
+
             // Process each file
-            for (const file of req.files) {
+            for (const file of validated) {
                 try {
                     const result = await ImageService.processAndSaveImage(
                         file,

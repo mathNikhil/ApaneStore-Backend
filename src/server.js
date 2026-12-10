@@ -297,12 +297,12 @@ app.use('/uploads/tenants', async (req, res, next) => {
         }
     }
     next();
-}, express.static(path.join(__dirname, '../uploads/tenants'), {
+}, require('./utils/thumbnails').thumbnailFallback(path.join(__dirname, '../uploads/tenants')), express.static(path.join(__dirname, '../uploads/tenants'), {
     // Uploaded files carry a timestamp in their name (logo_1788170771363.png), so a
     // new upload is a new URL and the old one never changes: cache it for a year.
     // Anything else gets a short cache so an overwritten file shows up soon.
     setHeaders: (res, filePath) => {
-        if (/_\d{10,}\./.test(path.basename(filePath))) {
+        if (/_\d{10,}(_\d+)?\./.test(path.basename(filePath))) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         } else {
             res.setHeader('Cache-Control', 'public, max-age=300');

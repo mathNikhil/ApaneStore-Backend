@@ -83,6 +83,9 @@ class ImageService {
         // Save file
         await fs.promises.writeFile(filePath, processedBuffer);
 
+        // Small copy for storefront cards (made in the background)
+        require('../utils/thumbnails').makeThumbAfterUpload(filePath);
+
         // Get final file size
         const stats = await fs.promises.stat(filePath);
 
@@ -141,6 +144,7 @@ class ImageService {
         const filePath = path.join(__dirname, '../../', image.storage_path);
         try {
             await fs.promises.unlink(filePath);
+            require('../utils/thumbnails').deleteThumb(filePath);
         } catch (error) {
             // File doesn't exist, continue with database deletion
             console.warn(`File not found: ${filePath}`);

@@ -18,17 +18,17 @@ const IMAGE_REQUIREMENTS = {
         processing: { width: 2400, height: 2400, fit: 'inside' }
     },
     PRODUCT_MAIN: {
-        display: { hint: 'Recommended: 800×800px • Max 2MB • JPG/PNG' },
+        display: { hint: 'Recommended: 800×800px • Max 5MB • JPG/PNG' },
         validation: {
-            maxSize: 2 * 1024 * 1024,
+            maxSize: 5 * 1024 * 1024,
             allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
         },
         processing: { width: 800, height: 800, fit: 'cover' }
     },
     PRODUCT_GALLERY: {
-        display: { hint: 'Recommended: 800×800px • Max 2MB • JPG/PNG' },
+        display: { hint: 'Recommended: 800×800px • Max 5MB • JPG/PNG' },
         validation: {
-            maxSize: 2 * 1024 * 1024,
+            maxSize: 5 * 1024 * 1024,
             allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
         },
         processing: { width: 800, height: 800, fit: 'cover' }
