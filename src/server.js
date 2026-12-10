@@ -396,6 +396,27 @@ app.use('/api/store/:storeId/admin/staff', storeAdminStaffAdminRoutes);
 app.use('/api/store/:storeId/coupons', storefrontCouponsRoutes);
 app.use('/api/store/:storeId/admin', require('./routes/notification.routes'));
 app.use('/api/store-admin/login', storeAdminLimiter);
+// Staff email login: 10 tries per 15 min per IP + email, on top of the per-account lockout in the controller.
+const staffEmailLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { success: false, error: 'Too many login attempts, please try again in 15 minutes.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `staffemail:${req.ip}:${String(req.body?.email || '').toLowerCase()}`,
+});
+app.use('/api/store-admin/staff-email-login', staffEmailLoginLimiter);
+// The phone + 4-digit PIN login had no limit at all (10,000 PINs). Same shape: IP + phone.
+const staffPinLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { success: false, error: 'Too many login attempts, please try again in 15 minutes.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `staffpin:${req.ip}:${String(req.body?.phone || '')}`,
+});
+app.use('/api/store-admin/staff-login', staffPinLoginLimiter);
+app.use('/api/store/:storeId/staff-orders', require('./routes/store-admin/staffOrders.routes'));
 app.use('/api/store-admin', storeAdminSessionRoutes);
 app.use('/api/pricing-plans', pricingRoutes);
 app.use('/api/invoices', invoiceRoutes);

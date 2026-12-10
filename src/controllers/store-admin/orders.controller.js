@@ -73,6 +73,7 @@ class StoreAdminOrdersController {
     static async getById(req, res) {
         try {
             const { storeId, orderId } = req.params;
+            const lockedBranch = req.storeAdmin?.branch_id || null;
 
             const result = await pool.query(
                 `SELECT o.*, 
@@ -80,8 +81,9 @@ class StoreAdminOrdersController {
                  FROM orders o
                  LEFT JOIN order_status_history oh ON o.id = oh.order_id
                  WHERE o.id = $1 AND o.store_id = $2
+                   AND ($3::text IS NULL OR o.branch_id = $3)
                  GROUP BY o.id`,
-                [orderId, storeId]
+                [orderId, storeId, lockedBranch]
             );
 
             if (result.rows.length === 0) {
@@ -145,9 +147,10 @@ class StoreAdminOrdersController {
             }
 
             // Check if order exists and belongs to store
+            const lockedBranch = req.storeAdmin?.branch_id || null;
             const checkResult = await pool.query(
-                'SELECT id, status FROM orders WHERE id = $1 AND store_id = $2',
-                [orderId, storeId]
+                'SELECT id, status FROM orders WHERE id = $1 AND store_id = $2 AND ($3::text IS NULL OR branch_id = $3)',
+                [orderId, storeId, lockedBranch]
             );
 
             if (checkResult.rows.length === 0) {
@@ -246,8 +249,9 @@ class StoreAdminOrdersController {
                     COUNT(CASE WHEN status = 'cancelled' THEN 1 END) as cancelled,
                     COALESCE(SUM(total_amount), 0) as total_revenue
                  FROM orders 
-                 WHERE store_id = $1`,
-                [storeId]
+                 WHERE store_id = $1
+                   AND ($2::text IS NULL OR branch_id = $2)`,
+                [storeId, req.storeAdmin?.branch_id || null]
             );
 
             res.status(200).json({

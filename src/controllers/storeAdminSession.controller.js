@@ -5,6 +5,14 @@ const pool = require('../config/database');
 const { decrypt } = require('../utils/encryption');
 const { OAuth2Client } = require('google-auth-library');
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const { isValidEmail, BCRYPT_ROUNDS } = require('../utils/staffCredentials');
+
+// Staff email login: after this many wrong passwords on one account the account is locked for a while.
+const STAFF_MAX_FAILS = 5;
+const STAFF_LOCK_MINUTES = 10;
+// Compared against when the email is unknown, so "no such account" takes as long as "wrong password".
+let _dummyHash = null;
+const dummyHash = () => (_dummyHash = _dummyHash || bcrypt.hashSync(crypto.randomBytes(12).toString('hex'), BCRYPT_ROUNDS));
 
 const IDLE_TIMEOUT_MS = (parseInt(process.env.STORE_ADMIN_SESSION_IDLE_MINUTES, 10) || 180) * 60 * 1000; // must match middleware/storeAdminAuth.js
 
@@ -198,7 +206,11 @@ const StoreAdminSessionController = {
                     idToken: credential,
                     audience: process.env.GOOGLE_CLIENT_ID,
                 });
-                email = ticket.getPayload().email;
+                const gp = ticket.getPayload();
+                if (!gp.email || gp.email_verified === false) {
+                    return res.status(401).json({ success: false, error: 'Google email is not verified' });
+                }
+                email = gp.email;
             } catch (e) {
                 return res.status(401).json({ success: false, error: 'Invalid Google credential' });
             }
@@ -348,6 +360,125 @@ const StoreAdminSessionController = {
             });
         } catch (error) {
             console.error('❌ Staff portal login error:', error);
+            res.status(500).json({ success: false, error: 'Login failed' });
+        }
+    },
+
+    // POST /api/store-admin/staff-email-login   body: { subdomain, email, password }
+    // Staff sign in with the company email and the password the owner set for them.
+    // Public: which staff sign-in options this store offers. Login screens call this.
+    staffLoginOptions: async (req, res) => {
+        try {
+            const r = await pool.query('SELECT staff_company_login FROM stores WHERE subdomain = $1', [String(req.query.subdomain || '')]);
+            res.json({ success: true, data: { companyLogin: !!(r.rows[0] && r.rows[0].staff_company_login) } });
+        } catch (e) {
+            res.json({ success: true, data: { companyLogin: false } });
+        }
+    },
+
+    staffEmailLogin: async (req, res) => {
+        try {
+            const { subdomain } = req.body || {};
+            const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+            const password = req.body?.password;
+            if (!subdomain || !email || typeof password !== 'string' || !password) {
+                return res.status(400).json({ success: false, error: 'Email and password are required' });
+            }
+            if (!isValidEmail(email) || password.length > 200) {
+                return res.status(401).json({ success: false, error: 'Invalid email or password' });
+            }
+
+            const storeResult = await pool.query(
+                'SELECT id, store_id AS store_str_id, store_name, staff_company_login FROM stores WHERE subdomain = $1',
+                [String(subdomain)]
+            );
+            if (!storeResult.rows.length) {
+                await bcrypt.compare(password, dummyHash());
+                return res.status(401).json({ success: false, error: 'Invalid email or password' });
+            }
+            const store = storeResult.rows[0];
+            if (!store.staff_company_login) {
+                return res.status(403).json({ success: false, error: 'Company login is not turned on for this store. Use Google sign-in, or ask your store owner.' });
+            }
+
+            const found = await pool.query(
+                `SELECT id, name, permissions, password_hash, is_active, outlet_id, outlet_name,
+                        failed_logins, locked_until, locked_until > NOW() AS is_locked,
+                        CEIL(EXTRACT(EPOCH FROM (locked_until - NOW())) / 60) AS lock_minutes
+                 FROM service.staff_members
+                 WHERE store_id = $1 AND LOWER(login_email) = $2
+                 LIMIT 1`,
+                [store.store_str_id, email]
+            );
+            const staff = found.rows[0];
+
+            if (!staff || !staff.password_hash) {
+                await bcrypt.compare(password, dummyHash());
+                return res.status(401).json({ success: false, error: 'Invalid email or password' });
+            }
+            if (staff.is_locked) {
+                return res.status(429).json({
+                    success: false,
+                    error: `Too many wrong passwords. Try again in ${Math.max(1, parseInt(staff.lock_minutes, 10) || 1)} minute(s).`,
+                });
+            }
+
+            const match = await bcrypt.compare(password, staff.password_hash);
+            if (!match) {
+                // Count the failure; lock the account after STAFF_MAX_FAILS in a row.
+                await pool.query(
+                    `UPDATE service.staff_members
+                     SET failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
+                         locked_until  = CASE WHEN failed_logins + 1 >= $2 THEN NOW() + ($3 || ' minutes')::interval ELSE locked_until END
+                     WHERE id = $1`,
+                    [staff.id, STAFF_MAX_FAILS, String(STAFF_LOCK_MINUTES)]
+                );
+                return res.status(401).json({ success: false, error: 'Invalid email or password' });
+            }
+
+            // Password is right. Only now say more about the account.
+            const perms = Array.isArray(staff.permissions) ? staff.permissions : [];
+            if (!staff.is_active || perms.length === 0) {
+                return res.status(403).json({
+                    success: false,
+                    error: 'Your login has no page access right now. Please ask the store owner.',
+                });
+            }
+
+            if (staff.failed_logins > 0 || staff.locked_until) {
+                await pool.query('UPDATE service.staff_members SET failed_logins = 0, locked_until = NULL WHERE id = $1', [staff.id]);
+            }
+
+            const sessionToken = crypto.randomBytes(32).toString('hex');
+            await pool.query(
+                `INSERT INTO service.staff_sessions (staff_id, store_id, token, last_active)
+                 VALUES ($1, $2, $3, NOW())`,
+                [staff.id, store.id, sessionToken]
+            );
+            await pool.query(
+                `DELETE FROM service.staff_sessions
+                 WHERE staff_id = $1
+                   AND id NOT IN (SELECT id FROM service.staff_sessions WHERE staff_id = $1 ORDER BY created_at DESC LIMIT 5)`,
+                [staff.id]
+            );
+
+            res.json({
+                success: true,
+                data: {
+                    token: sessionToken,
+                    storeId: store.id,
+                    storeName: store.store_name,
+                    staffId: staff.id,
+                    staffName: staff.name,
+                    staffEmail: email,
+                    permissions: staff.permissions,
+                    outletId: staff.outlet_id || null,
+                    outletName: staff.outlet_name || null,
+                    role: 'staff',
+                },
+            });
+        } catch (error) {
+            console.error('❌ Staff email login error:', error);
             res.status(500).json({ success: false, error: 'Login failed' });
         }
     },

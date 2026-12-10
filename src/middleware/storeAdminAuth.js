@@ -69,7 +69,7 @@ const storeAdminAuth = async (req, res, next) => {
         // staff_sessions.store_id is INTEGER (= stores.id) after migration
         {
             const staffSess = await pool.query(
-                `SELECT ss.id, ss.staff_id, ss.last_active, sm.permissions, sm.name AS staff_name
+                `SELECT ss.id, ss.staff_id, ss.last_active, sm.permissions, sm.name AS staff_name, sm.outlet_id, sm.outlet_name
                  FROM service.staff_sessions ss
                  JOIN service.staff_members sm ON sm.id = ss.staff_id
                  WHERE ss.token = $1 AND ss.store_id = $2 AND sm.is_active = true
@@ -90,7 +90,10 @@ const storeAdminAuth = async (req, res, next) => {
                 req.adminId = `staff:${sess.staff_id}`;
                 req.storeAdmin = {
                     store_id: storeId,
-                    branch_id: null,
+                    // An outlet-locked staff login carries its outlet id here. The order
+                    // queries and requirePage() use branch_id to keep it inside that outlet.
+                    branch_id: sess.outlet_id || null,
+                    outletName: sess.outlet_name || null,
                     role: 'staff',
                     staffId: sess.staff_id,
                     staffName: sess.staff_name,

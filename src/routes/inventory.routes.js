@@ -2,18 +2,21 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 const { getInventory, updateStock, downloadCSV, downloadTallyCSV, syncStore, syncInventory, uploadXLSX, multerUpload } = require('../controllers/inventory.controller');
 const { storeAdminAuth } = require('../middleware/storeAdminAuth');
+const { requirePage } = require('../middleware/staffAccess');
+// Staff need the Inventory page (edit to change stock); outlet-locked logins are refused.
+const invAccess = requirePage({ read: ['inventory'], write: ['inventory'] });
 const pool = require('../config/database');
 
-router.get('/', storeAdminAuth, getInventory);
-router.put('/:inventoryId', storeAdminAuth, updateStock);
-router.get('/download-csv', storeAdminAuth, downloadCSV);         // downloads as XLSX
-router.get('/download-tally-csv', storeAdminAuth, downloadTallyCSV);
-router.post('/upload-xlsx', storeAdminAuth, multerUpload.single('file'), uploadXLSX);
-router.post('/sync', storeAdminAuth, syncStore);
+router.get('/', storeAdminAuth, invAccess, getInventory);
+router.put('/:inventoryId', storeAdminAuth, invAccess, updateStock);
+router.get('/download-csv', storeAdminAuth, invAccess, downloadCSV);         // downloads as XLSX
+router.get('/download-tally-csv', storeAdminAuth, invAccess, downloadTallyCSV);
+router.post('/upload-xlsx', storeAdminAuth, invAccess, multerUpload.single('file'), uploadXLSX);
+router.post('/sync', storeAdminAuth, invAccess, syncStore);
 
 
 // GET threshold
-router.get('/threshold', storeAdminAuth, async (req, res) => {
+router.get('/threshold', storeAdminAuth, invAccess, async (req, res) => {
     try {
         const { storeId } = req.params;
         const result = await pool.query(
@@ -26,7 +29,7 @@ router.get('/threshold', storeAdminAuth, async (req, res) => {
 });
 
 // PUT threshold
-router.put('/threshold', storeAdminAuth, async (req, res) => {
+router.put('/threshold', storeAdminAuth, invAccess, async (req, res) => {
     try {
         const { storeId } = req.params;
         const { threshold } = req.body;
@@ -137,7 +140,7 @@ router.post('/delete-products', authenticate, async (req, res) => {
 });
 
 // Save tally/account name for inventory row
-router.patch('/:inventoryId/tally-name', storeAdminAuth, async (req, res) => {
+router.patch('/:inventoryId/tally-name', storeAdminAuth, invAccess, async (req, res) => {
     try {
         const { inventoryId, storeId } = req.params;
         const { tally_item_name } = req.body;

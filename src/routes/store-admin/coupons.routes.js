@@ -2,8 +2,10 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 const CouponsController = require('../../controllers/store-admin/coupons.controller');
 const { storeAdminAuth } = require('../../middleware/storeAdminAuth');
+const { requirePage } = require('../../middleware/staffAccess');
 
 router.use(storeAdminAuth);
+router.use(requirePage({ read: ['coupons'], write: ['coupons'] }));
 
 // CRUD
 router.get('/',    CouponsController.getAll);

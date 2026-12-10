@@ -4,6 +4,7 @@ const QRController = require('../controllers/qr.controller');
 const { authenticate } = require('../middleware/auth');
 const { authenticateAdmin } = require('../middleware/admin.auth');
 const { storeAdminAuth } = require('../middleware/storeAdminAuth');
+const { requireOwner } = require('../middleware/staffAccess');
 
 // ── Public storefront route ───────────────────────────────────────────────────
 
@@ -23,7 +24,7 @@ router.post('/initiate-payment', authenticate, QRController.initiateQRPayment);
 
 // Generate QR tokens for product list (inventory print)
 // Uses storeAdminAuth — store admin session token, not tenant JWT
-router.post('/generate/:storeId', storeAdminAuth, QRController.generateQRCodes);
+router.post('/generate/:storeId', storeAdminAuth, requireOwner, QRController.generateQRCodes);
 
 // ── Public / Storefront routes ───────────────────────────────────────────────
 

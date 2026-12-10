@@ -14,6 +14,10 @@ router.post('/staff-google-login', StoreAdminSessionController.staffGoogleLogin)
 // Staff portal login — staff enter their phone + 4-digit PIN (fallback)
 router.post('/staff-login', StoreAdminSessionController.staffLogin);
 
+// Staff portal login — company email + the password the owner set
+router.get('/staff-login-options', StoreAdminSessionController.staffLoginOptions);
+router.post('/staff-email-login', StoreAdminSessionController.staffEmailLogin);
+
 // Staff portal logout
 router.post('/staff-logout', express.text({ type: 'text/plain' }), StoreAdminSessionController.staffLogout);
 

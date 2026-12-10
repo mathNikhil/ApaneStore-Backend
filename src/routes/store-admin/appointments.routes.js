@@ -2,8 +2,10 @@ const express = require('express');
 const router = express.Router({ mergeParams: true });
 const pool = require('../../config/database');
 const { storeAdminAuth } = require('../../middleware/storeAdminAuth');
+const { requirePage } = require('../../middleware/staffAccess');
 
 router.use(storeAdminAuth);
+router.use(requirePage({ read: ['appointments', 'dashboard'], write: ['appointments'] }));
 
 // GET /api/store/:storeId/admin/appointments?date=2026-10-26
 // Returns all bookings for the store on the given date, joined with

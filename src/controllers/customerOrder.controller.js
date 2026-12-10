@@ -219,12 +219,21 @@ const CustomerOrderController = {
                 }
             }
 
+            // Counter orders: the token says which staff member took the order and, for an outlet
+            // login, which outlet. The outlet is forced here, so a request body cannot move the order.
+            const placedByStaffId = req.customer.placedByStaffId || null;
+            const placedByStaffName = req.customer.placedByStaffName || null;
+            const outletLock = req.customer.outletId ? String(req.customer.outletId) : null;
+            const finalBranchId = outletLock || branchId || null;
+            const finalBranchName = outletLock ? (req.customer.outletName || branchName || null) : (branchName || null);
+
             const result = await pool.query(
                 `INSERT INTO orders
                     (order_id, store_id, customer_id, customer_name, customer_phone, customer_email, items, delivery_address,
                      subtotal, delivery_charge, tax_amount, total_amount, payment_method, customer_upi_id, status, payment_status, order_type,
-                     branch_id, branch_name, delivery_zone, delivery_cost, dine_in_customer_name, dine_in_customer_mobile, discount_amount, coupon_code)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $15 = 'dine_in' THEN 'delivered' ELSE 'pending' END, CASE WHEN $15 = 'dine_in' THEN 'paid' ELSE 'pending' END, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+                     branch_id, branch_name, delivery_zone, delivery_cost, dine_in_customer_name, dine_in_customer_mobile, discount_amount, coupon_code,
+                     placed_by_staff_id, placed_by_staff_name)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $15 = 'dine_in' THEN 'delivered' ELSE 'pending' END, CASE WHEN $15 = 'dine_in' THEN 'paid' ELSE 'pending' END, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
                  RETURNING *`,
                 [
                     orderId, storeId, customerId, customer.name || null, customer.phone || phone,
@@ -233,10 +242,11 @@ const CustomerOrderController = {
                     safeSubtotal, safeDelivery, safeTax, safeTotal, paymentMethod || null,
                     paymentMethod === 'upi' ? customerUpiId : null,
                     orderType || 'delivery',
-                    branchId || null, branchName || null, deliveryZone || null, deliveryCost || null,
+                    finalBranchId, finalBranchName, deliveryZone || null, deliveryCost || null,
                     (orderType === 'dine_in' && dineInCustomerName) ? dineInCustomerName.trim() : null,
                     (orderType === 'dine_in' && dineInCustomerMobile) ? dineInCustomerMobile.trim() : null,
-                    safeDiscount, couponCode || null
+                    safeDiscount, couponCode || null,
+                    placedByStaffId, placedByStaffName
                 ]
             );
 

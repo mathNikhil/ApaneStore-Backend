@@ -623,6 +623,18 @@ const runColumnMigrations = async () => {
         `CREATE UNIQUE INDEX IF NOT EXISTS trial_usage_tenant_store_uq ON trial_usage (tenant_id, store_id)`,
         `CREATE INDEX IF NOT EXISTS trial_usage_email_idx ON trial_usage (LOWER(email))`,
         `CREATE INDEX IF NOT EXISTS trial_usage_phone_idx ON trial_usage (phone)`,
+        `ALTER TABLE stores ADD COLUMN IF NOT EXISTS staff_company_login BOOLEAN NOT NULL DEFAULT false`,
+        // Staff email + password login, outlet lock, and who took a counter order.
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS login_email TEXT`,
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS password_hash TEXT`,
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS password_set_at TIMESTAMPTZ`,
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS outlet_id TEXT`,
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS outlet_name TEXT`,
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS staff_members_login_email_uq ON service.staff_members (store_id, LOWER(login_email)) WHERE login_email IS NOT NULL`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS placed_by_staff_id INTEGER`,
+        `ALTER TABLE orders ADD COLUMN IF NOT EXISTS placed_by_staff_name TEXT`,
         // Backfill from stores that still exist (idempotent — safe on every startup)
         `INSERT INTO trial_usage (tenant_id, email, phone, store_id, store_name, used_at)
          SELECT t.id, LOWER(NULLIF(t.email, '')),
