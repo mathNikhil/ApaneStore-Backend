@@ -294,6 +294,8 @@ class ImageController {
                 .toBuffer();
 
             await fs.promises.writeFile(filePath, cropped);
+            // The banner's small copy was made from the old picture: rebuild it
+            await require('../utils/thumbnails').refreshThumb(filePath);
 
             // Update DB dimensions
             const pool = require('../config/database');

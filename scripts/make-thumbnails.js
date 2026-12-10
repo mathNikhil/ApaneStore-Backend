@@ -1,11 +1,13 @@
 /*
- * Creates the small (480px) copy of every product photo that doesn't have one.
+ * Creates the small copy of every product photo (480px) and banner (960px)
+ * that doesn't have one.
  *
  *   node scripts/make-thumbnails.js            -> dry run, changes nothing
  *   node scripts/make-thumbnails.js --apply    -> creates the copies
  *
  * Originals are never touched. Copies are saved next to them, e.g.
  * product_main_1792570119357.jpg -> product_main_1792570119357_480.webp
+ * hero_1792384764703.jpg         -> hero_1792384764703_960.webp
  */
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +15,7 @@ const { ensureThumb, thumbPathFor } = require('../src/utils/thumbnails');
 
 const APPLY = process.argv.includes('--apply');
 const ROOT = path.join(__dirname, '..', 'uploads', 'tenants');
-const PHOTO = /^product_(main|gallery)_\d{10,}\.(jpe?g|png|webp)$/i;
+const PHOTO = /^(product_(main|gallery)|hero)_\d{10,}\.(jpe?g|png|webp)$/i;
 
 function* walk(dir) {
   if (!fs.existsSync(dir)) return;
