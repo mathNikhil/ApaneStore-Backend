@@ -85,6 +85,9 @@ router.put('/sync', async (req, res) => {
                      SET is_active = false, updated_at = NOW()
                      WHERE store_id = $1
                        AND LOWER(TRIM(name)) != ALL($2::text[])
+                       AND created_via IS DISTINCT FROM 'admin'
+                       AND login_email IS NULL AND google_email IS NULL
+                       AND (permissions IS NULL OR permissions = '[]'::jsonb)
                        AND is_active = true`,
                     [storeStrId, upsertedNames]
                 );
@@ -93,7 +96,10 @@ router.put('/sync', async (req, res) => {
                 await client.query(
                     `UPDATE service.staff_members
                      SET is_active = false, updated_at = NOW()
-                     WHERE store_id = $1 AND is_active = true`,
+                     WHERE store_id = $1 AND is_active = true
+                       AND created_via IS DISTINCT FROM 'admin'
+                       AND login_email IS NULL AND google_email IS NULL
+                       AND (permissions IS NULL OR permissions = '[]'::jsonb)`,
                     [storeStrId]
                 );
             }

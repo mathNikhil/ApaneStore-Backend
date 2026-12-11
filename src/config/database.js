@@ -625,6 +625,7 @@ const runColumnMigrations = async () => {
         `CREATE INDEX IF NOT EXISTS trial_usage_phone_idx ON trial_usage (phone)`,
         `ALTER TABLE stores ADD COLUMN IF NOT EXISTS staff_company_login BOOLEAN NOT NULL DEFAULT false`,
         // Staff email + password login, outlet lock, and who took a counter order.
+        `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS created_via TEXT`,
         `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS login_email TEXT`,
         `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS password_hash TEXT`,
         `ALTER TABLE service.staff_members ADD COLUMN IF NOT EXISTS password_set_at TIMESTAMPTZ`,

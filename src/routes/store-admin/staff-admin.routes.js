@@ -114,8 +114,8 @@ router.post('/', async (req, res) => {
 
         const { rows } = await pool.query(
             `INSERT INTO service.staff_members
-                (store_id, name, phone, premium_percent, is_active)
-             VALUES ($1, $2, $3, $4, true)
+                (store_id, name, phone, premium_percent, is_active, created_via)
+             VALUES ($1, $2, $3, $4, true, 'admin')
              ON CONFLICT (store_id, LOWER(TRIM(name)))
              DO UPDATE SET
                 phone           = EXCLUDED.phone,
