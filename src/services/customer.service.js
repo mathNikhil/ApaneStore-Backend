@@ -107,6 +107,57 @@ class CustomerService {
         return { success: true, customer, token };
     }
 
+    // Counter session: no customer details up front. One hidden "Counter" customer per staff
+    // member (owner = id 0). Its phone starts with 00000, which no real mobile can, so it never
+    // collides with a real customer and is easy to leave out of lists and messages. The real
+    // customer details come from the cart form when the order is placed.
+    static async sessionForCounter(storeId, staff) {
+        const storeCheck = await pool.query('SELECT id FROM stores WHERE id = $1', [storeId]);
+        if (!storeCheck.rows.length) return { success: false, error: 'Store not found' };
+
+        const sid = Math.max(0, parseInt(staff.id, 10) || 0);
+        const phone = '00000' + String(sid).padStart(5, '0');
+
+        let customer;
+        const existing = await pool.query(
+            'SELECT id, customer_id, store_id, phone, name FROM customers WHERE store_id = $1 AND phone = $2',
+            [storeId, phone]
+        );
+        if (existing.rows.length) {
+            customer = existing.rows[0];
+        } else {
+            const customerId = `CUS-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 10000)}`;
+            const inserted = await pool.query(
+                `INSERT INTO customers (customer_id, store_id, phone, name, is_verified, consent_given)
+                 VALUES ($1, $2, $3, 'Counter', false, false)
+                 RETURNING id, customer_id, store_id, phone, name`,
+                [customerId, storeId, phone]
+            );
+            customer = inserted.rows[0];
+        }
+        // A new counter session starts clean: no saved addresses from the last customer
+        await CustomerService.clearCounterLeftovers(customer.id);
+
+        const token = jwt.sign(
+            {
+                customerId: customer.id, storeId, phone: customer.phone, role: 'customer', counter: true,
+                placedByStaffId: staff.id, placedByStaffName: staff.name, outletId: staff.outletId || null, outletName: staff.outletName || null,
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: '8h' }
+        );
+        return { success: true, customer, token };
+    }
+
+    static async clearCounterLeftovers(customerId) {
+        try {
+            await pool.query('DELETE FROM customer_addresses WHERE customer_id = $1', [customerId]);
+            await pool.query('UPDATE customer_carts SET order_placed = TRUE WHERE customer_id = $1', [customerId]);
+        } catch (e) {
+            logger.warn('Counter cleanup skipped: ' + e.message);
+        }
+    }
+
     static verifyToken(token) {
         try {
             const decoded = jwt.verify(token, process.env.JWT_SECRET);

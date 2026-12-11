@@ -27,10 +27,13 @@ const cleanMobile = (raw) => {
 router.post('/customer-session', async (req, res) => {
     try {
         const sa = req.storeAdmin;
-        const mobile = cleanMobile(req.body?.mobile);
+        // With no customer details the order starts as a counter order: the customer's name and
+        // mobile are typed on the cart page like any other order. Sending both still works.
+        const hasDetails = !!(req.body?.mobile || req.body?.name);
+        const mobile = hasDetails ? cleanMobile(req.body?.mobile) : null;
         const name = String(req.body?.name || '').trim().slice(0, 80);
-        if (!mobile) return res.status(400).json({ success: false, error: 'Enter a valid 10-digit mobile number' });
-        if (!name) return res.status(400).json({ success: false, error: 'Enter the customer name' });
+        if (hasDetails && !mobile) return res.status(400).json({ success: false, error: 'Enter a valid 10-digit mobile number' });
+        if (hasDetails && !name) return res.status(400).json({ success: false, error: 'Enter the customer name' });
 
         // Resolve to the integer store id the storefront and customer tokens use
         const pool = require('../../config/database');
@@ -45,7 +48,9 @@ router.post('/customer-session', async (req, res) => {
             ? { id: sa.staffId, name: sa.staffName, outletId: sa.branch_id, outletName: sa.outletName }
             : { id: null, name: 'Owner', outletId: sa.branch_id || null, outletName: null };
 
-        const out = await CustomerService.sessionForStaff(storeId, mobile, name, staff);
+        const out = hasDetails
+            ? await CustomerService.sessionForStaff(storeId, mobile, name, staff)
+            : await CustomerService.sessionForCounter(storeId, staff);
         if (!out.success) return res.status(400).json({ success: false, error: out.error });
 
         logger.info(`Counter order session: store ${storeId}, by ${staff.name}, customer ${mobile}`);
@@ -62,6 +67,28 @@ router.post('/customer-session', async (req, res) => {
     } catch (err) {
         logger.error('Counter order session error:', err);
         res.status(500).json({ success: false, error: 'Could not start the order' });
+    }
+});
+
+// Clears what the last customer left behind (saved addresses, unfinished cart) on this
+// counter's hidden customer, so the next customer never sees it.
+router.post('/next-customer', async (req, res) => {
+    try {
+        const sa = req.storeAdmin;
+        const sid = sa.role === 'staff' ? sa.staffId : 0;
+        const pool = require('../../config/database');
+        const sr = await pool.query(
+            `SELECT id FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`,
+            [String(req.params.storeId)]
+        );
+        if (!sr.rows.length) return res.status(404).json({ success: false, error: 'Store not found' });
+        const phone = '00000' + String(Math.max(0, parseInt(sid, 10) || 0)).padStart(5, '0');
+        const c = await pool.query('SELECT id FROM customers WHERE store_id = $1 AND phone = $2', [sr.rows[0].id, phone]);
+        if (c.rows.length) await CustomerService.clearCounterLeftovers(c.rows[0].id);
+        res.json({ success: true });
+    } catch (err) {
+        logger.error('Next customer error:', err);
+        res.status(500).json({ success: false, error: 'Could not reset' });
     }
 });
 

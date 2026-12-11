@@ -8,6 +8,8 @@ const CustomerCartController = {
         try {
             const { storeId } = req.params;
             const customerId = req.customer.customerId;
+            // Counter carts live only in the staff member's browser: no shared server cart
+            if (req.customer.counter) return res.json({ success: true, data: { items: [] } });
 
             const result = await pool.query(
                 `SELECT items FROM customer_carts
@@ -30,6 +32,7 @@ const CustomerCartController = {
         try {
             const { storeId } = req.params;
             const customerId = req.customer.customerId;
+            if (req.customer.counter) return res.json({ success: true });
             // Normalize phone: strip non-digits, prepend 91 if it's a 10-digit Indian number
             const rawPhone = req.customer.phone || null;
             let customerPhone = null;

@@ -227,6 +227,21 @@ const CustomerOrderController = {
             const finalBranchId = outletLock || branchId || null;
             const finalBranchName = outletLock ? (req.customer.outletName || branchName || null) : (branchName || null);
 
+            // Counter orders (hidden per-staff "Counter" customer): the customer's name and mobile
+            // come from the cart form, not from the account.
+            const isCounter = !!req.customer.counter;
+            let orderCustName = customer.name || null;
+            let orderCustPhone = customer.phone || phone;
+            if (isCounter) {
+                const da = deliveryAddress || {};
+                const rawName = orderType === 'dine_in' ? dineInCustomerName : da.recipientName;
+                const rawMobile = orderType === 'dine_in' ? dineInCustomerMobile : da.recipientMobile;
+                orderCustName = String(rawName || '').trim().slice(0, 80) || 'Walk-in customer';
+                let d = String(rawMobile || '').replace(/\D/g, '');
+                if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+                orderCustPhone = /^[6-9]\d{9}$/.test(d) ? d : null;
+            }
+
             const result = await pool.query(
                 `INSERT INTO orders
                     (order_id, store_id, customer_id, customer_name, customer_phone, customer_email, items, delivery_address,
@@ -236,8 +251,8 @@ const CustomerOrderController = {
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $15 = 'dine_in' THEN 'delivered' ELSE 'pending' END, CASE WHEN $15 = 'dine_in' THEN 'paid' ELSE 'pending' END, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
                  RETURNING *`,
                 [
-                    orderId, storeId, customerId, customer.name || null, customer.phone || phone,
-                    customer.email || null,
+                    orderId, storeId, customerId, orderCustName, orderCustPhone,
+                    isCounter ? null : (customer.email || null),
                     JSON.stringify(verifiedItems), JSON.stringify(deliveryAddress),
                     safeSubtotal, safeDelivery, safeTax, safeTotal, paymentMethod || null,
                     paymentMethod === 'upi' ? customerUpiId : null,
@@ -328,8 +343,8 @@ const CustomerOrderController = {
                 const tenantRes = await pool.query('SELECT tenant_id FROM stores WHERE id = $1', [storeId]);
                 if (tenantRes.rows.length > 0) {
                     const tenantId = tenantRes.rows[0].tenant_id;
-                    const recipientName = deliveryAddress?.recipientName || customer.name || null;
-                    const recipientPhone = deliveryAddress?.recipientMobile || customer.phone || phone;
+                    const recipientName = deliveryAddress?.recipientName || (isCounter ? orderCustName : customer.name) || null;
+                    const recipientPhone = deliveryAddress?.recipientMobile || (isCounter ? orderCustPhone : (customer.phone || phone));
                     if (recipientPhone) {
                         await pool.query(
                             `INSERT INTO wa_contacts (tenant_id, store_id, name, phone, created_at)
@@ -341,6 +356,11 @@ const CustomerOrderController = {
                 }
             } catch (waErr) {
                 console.warn('⚠️ WA contact auto-add skipped:', waErr.message);
+            }
+
+            // Counter orders: wipe the address the staff just typed so the next customer never sees it
+            if (isCounter) {
+                try { await pool.query('DELETE FROM customer_addresses WHERE customer_id = $1', [customerId]); } catch (_) { /* best effort */ }
             }
 
             res.status(201).json({ success: true, data: order });
