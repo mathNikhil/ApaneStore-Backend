@@ -94,3 +94,32 @@ describe('store update guard', () => {
     expect(sqls.some(s => /UPDATE stores/.test(s))).toBe(true);
   });
 });
+
+describe('rental settings on store save', () => {
+  afterEach(() => { delete process.env.RENTAL_STORE_ENABLED; });
+  const saved = async (existingType, storeType, rentalSettings) => {
+    pool.query.mockReset();
+    pool.query.mockImplementation(async (sql) => {
+      if (/SELECT \* FROM stores WHERE id/.test(sql)) return { rows: [{ id: 5, store_name: 'S', subdomain: 's', store_type: existingType, config: { keep: 1 }, status: 'draft' }] };
+      if (/UPDATE stores/.test(sql)) return { rows: [{ id: 5, store_name: 'S', subdomain: 's', status: 'draft', config: {}, store_type: existingType }] };
+      return { rows: [], rowCount: 0 };
+    });
+    const r = res();
+    await Ctl.update({ tenantId: 1, params: { id: 5 }, body: { storeName: 'S', storeType, rentalSettings } }, r);
+    const call = pool.query.mock.calls.find(c => /UPDATE stores/.test(c[0]));
+    return call ? JSON.parse(call[1][2]) : null;
+  };
+
+  test('rental store keeps cleaned settings', async () => {
+    const cfg = await saved('rental', 'rental', { enabled: true, lateFeePercent: 9999, advancePercent: -5, graceHours: 'x', autoCloseDays: 99, evil: '<x>' });
+    expect(cfg.rental).toEqual({ enabled: true, lateFeePercent: 500, graceHours: 24, advancePercent: 0, pendingExpiryHours: 24, autoCloseDays: 10, autoAcceptHours: 12, terms: '' });
+  });
+  test('product and service stores never store rental settings', async () => {
+    expect((await saved('product', 'product', { enabled: true })).rental).toBeUndefined();
+    expect((await saved('service', undefined, { enabled: true })).rental).toBeUndefined();
+  });
+  test('a save without rental settings does not touch existing ones', async () => {
+    const cfg = await saved('rental', 'rental', undefined);
+    expect(cfg.rental).toBeUndefined();
+  });
+});

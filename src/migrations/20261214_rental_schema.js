@@ -103,5 +103,7 @@ async function down() {
 module.exports = { up, down };
 
 if (require.main === module) {
-    up().then(() => pool.end()).catch(e => { console.error('Migration failed:', e.message); process.exit(1); });
+    // The shared database module also runs its own startup migrations when loaded. Exit directly
+    // instead of closing the pool, so those are not cut off halfway and do not print errors.
+    up().then(() => process.exit(0)).catch(e => { console.error('Migration failed:', e.message); process.exit(1); });
 }

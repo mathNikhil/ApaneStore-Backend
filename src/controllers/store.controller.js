@@ -3,6 +3,7 @@ const pool = require('../config/database');
 const logger = require('../config/logger');
 const { generateSlug } = require('../utils/slug');
 const { canSelectType } = require('../config/storeTypes');
+const { sanitizeRentalSettings } = require('../rental/settings');
 
 // Product-list layouts a store may choose. Anything else falls back to classic.
 const LISTING_LAYOUTS = ['classic', 'bento', 'quickorder', 'marketplace', 'split'];
@@ -139,6 +140,7 @@ class StoreController {
                 profileSettings,
                 returnSettings,
                 reviewSettings,
+                rentalSettings,
                 images,
                 status,
                 lastBuilderStep,
@@ -282,6 +284,10 @@ class StoreController {
                 profile: profileSettings !== undefined ? profileSettings : existingConfig.profile,
                 return: returnSettings !== undefined ? returnSettings : existingConfig.return,
                 reviews: reviewSettings !== undefined ? reviewSettings : existingConfig.reviews,
+                // Rental settings are only kept for rental stores; other stores never carry them.
+                rental: (storeType || existingStore.store_type) === 'rental' && rentalSettings !== undefined
+                    ? sanitizeRentalSettings(rentalSettings)
+                    : existingConfig.rental,
                 images: images !== undefined ? images : existingConfig.images,
             };
 
