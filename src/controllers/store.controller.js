@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const pool = require('../config/database');
 const logger = require('../config/logger');
 const { generateSlug } = require('../utils/slug');
+const { canSelectType } = require('../config/storeTypes');
 
 // Product-list layouts a store may choose. Anything else falls back to classic.
 const LISTING_LAYOUTS = ['classic', 'bento', 'quickorder', 'marketplace', 'split'];
@@ -159,6 +160,15 @@ class StoreController {
             }
 
             const existingStore = checkResult.rows[0];
+
+            // Store type must be a known one, and rental stays closed
+            // until the platform switch is on.
+            if (storeType) {
+                const pick = canSelectType(storeType, existingStore.store_type || 'product');
+                if (!pick.ok) {
+                    return res.status(400).json({ success: false, error: pick.reason });
+                }
+            }
 
             // 🐛 TEMP DEBUG — catches any request that explicitly sends a
             // status value, from any caller, anywhere in the app. If a

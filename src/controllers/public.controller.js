@@ -1,6 +1,7 @@
 const pool = require('../config/database');
 const logger = require('../config/logger');
 const { storeCache } = require('../utils/ttlCache');
+const { getCapabilities } = require('../config/storeTypes');
 
 const STORE_TTL_MS = 30 * 1000;        // resolved store row (shell)
 const STORE_MISS_TTL_MS = 10 * 1000;   // unknown subdomain: short, but stops scan floods
@@ -102,6 +103,7 @@ class PublicStoreController {
                     subdomain:  store.subdomain,
                     status:     store.status,
                     store_type: store.store_type,
+                    capabilities: getCapabilities(store.store_type),
                     config:     shellConfig,
                     catalogUrl: `/api/public/store/${store.subdomain}/catalog`,
                 }
