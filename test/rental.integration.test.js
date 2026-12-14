@@ -221,6 +221,15 @@ run('rental backend (real database)', () => {
     expect((await svc.listForStore({ storeId: s2 })).length).toBe(0);
     const a = await req(s2, T0, T0 + DAY); await svc.confirm({ storeId: s2, rentalId: a.id }); // same hours, other store, unaffected
   });
+  test('admin meta: lists only rentable products and says whether rentals are live', async () => {
+    const s = await addStore(); const p = await addStore('product');
+    const m = await svc.adminMeta({ storeId: s });
+    expect(m.isRental).toBe(true); expect(m.enabled).toBe(true);
+    expect(m.products.map(x => x.id)).toEqual(expect.arrayContaining(['bed']));
+    expect(m.products.map(x => x.id)).not.toContain('sale-only');
+    const n = await svc.adminMeta({ storeId: p });
+    expect(n.isRental).toBe(false); expect(n.enabled).toBe(false);
+  });
   test('units must belong to a real product of the store; serials are unique per product', async () => {
     const s = await addStore();
     expect(await code(svc.addUnits({ storeId: s, productId: 'ghost', count: 1 }))).toBe('NO_PRODUCT');

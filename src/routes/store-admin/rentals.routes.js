@@ -10,6 +10,7 @@ router.use(storeAdminAuth);
 router.use(requirePage({ read: ['orders', 'dashboard'], write: ['orders'], outlet: 'none' }));
 
 router.get('/', ctl.adminList);
+router.get('/meta', ctl.adminMeta);
 router.get('/units', ctl.unitsList);
 router.post('/units', ctl.unitsAdd);
 router.patch('/units/:unitId', ctl.unitSetActive);

@@ -56,6 +56,10 @@ exports.adminList = async (req, res) => {
     try { res.json({ success: true, data: await svc.listForStore({ storeId: storeId(req), status: req.query.status || null, limit: parseInt(req.query.limit, 10) || 100, offset: parseInt(req.query.offset, 10) || 0 }) }); }
     catch (e) { fail(res, e); }
 };
+exports.adminMeta = async (req, res) => {
+    try { res.json({ success: true, data: await svc.adminMeta({ storeId: storeId(req) }) }); }
+    catch (e) { fail(res, e); }
+};
 exports.adminOne = async (req, res) => {
     try { res.json({ success: true, data: await svc.getRental({ storeId: storeId(req), rentalId: req.params.rentalId }) }); }
     catch (e) { fail(res, e); }

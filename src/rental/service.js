@@ -328,6 +328,20 @@ async function listForCustomer({ storeId, customerId }) {
     return r.rows;
 }
 
+
+// What the admin screens need to know: is this a live rental store, and which products can be rented.
+async function adminMeta({ storeId }) {
+    const store = await loadStore(pool, storeId);
+    const isRental = store.store_type === 'rental';
+    const cats = (store.config && store.config.products && store.config.products.categories) || [];
+    const products = [];
+    for (const c of cats) for (const p of (c.products || [])) {
+        const rc = rentalConfigOf(p);
+        if (rc.canRent) products.push({ id: String(p.id), name: p.name || String(p.id), mode: rc.mode });
+    }
+    return { isRental, enabled: isRental && settingsOf(store).enabled, products };
+}
+
 // ── units (admin) ──────────────────────────────────────────────────────────
 async function listUnits({ storeId, productId = null }) {
     const r = await pool.query(
@@ -361,6 +375,7 @@ async function setUnitActive({ storeId, unitId, active }) {
 }
 
 module.exports = {
+    adminMeta,
     RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
     buildQuote, checkCapacity, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
     markLedgerReceived, addLedgerEntry, getRental, listForStore, listForCustomer, listUnits, addUnits, setUnitActive,
