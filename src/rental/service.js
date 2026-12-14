@@ -164,8 +164,11 @@ async function expireStale(db, storeId = null) {
     return r.rowCount;
 }
 
-async function createRequest({ storeId, customer, productId, start, end, quantity = 1, note = null }) {
+async function createRequest({ storeId, customer, productId, start, end, quantity = 1, note = null, variantLabel = null }) {
     const q = await buildQuote(pool, { storeId, productId, start, end, quantity });
+    // The option the customer picked (for example "Organic, 5 kg") is kept with the product name so the store sees it.
+    const variant = String(variantLabel || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (variant) q.quote.productName = `${q.quote.productName} (${variant})`.slice(0, 200);
     // A request for a window that is already full is refused early. It is checked again
     // at confirmation, because pending requests hold nothing.
     const cap = await checkCapacity(pool, {

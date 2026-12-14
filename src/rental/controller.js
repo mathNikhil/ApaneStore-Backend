@@ -22,11 +22,11 @@ exports.quote = async (req, res) => {
 
 exports.create = async (req, res) => {
     try {
-        const { productId, start, end, quantity, note } = req.body || {};
+        const { productId, start, end, quantity, note, variantLabel } = req.body || {};
         const row = await svc.createRequest({
             storeId: storeId(req),
             customer: { customerId: req.customer.customerId, phone: req.customer.phone, name: (req.body && req.body.customerName) || null },
-            productId, start, end, quantity, note });
+            productId, start, end, quantity, note, variantLabel });
         res.status(201).json({ success: true, data: row });
     } catch (e) { fail(res, e); }
 };
