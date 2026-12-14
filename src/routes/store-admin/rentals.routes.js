@@ -1,0 +1,22 @@
+// Store admin rental routes.  Mounted at /api/store/:storeId/admin/rentals
+const express = require('express');
+const router = express.Router({ mergeParams: true });
+const ctl = require('../../rental/controller');
+const { storeAdminAuth } = require('../../middleware/storeAdminAuth');
+const { requirePage } = require('../../middleware/staffAccess');
+
+router.use(storeAdminAuth);
+// Rentals are not outlet specific, so a login locked to one outlet is refused.
+router.use(requirePage({ read: ['orders', 'dashboard'], write: ['orders'], outlet: 'none' }));
+
+router.get('/', ctl.adminList);
+router.get('/units', ctl.unitsList);
+router.post('/units', ctl.unitsAdd);
+router.patch('/units/:unitId', ctl.unitSetActive);
+router.get('/:rentalId', ctl.adminOne);
+router.post('/:rentalId/confirm', ctl.adminConfirm);
+router.post('/:rentalId/decline', ctl.adminDecline);
+router.post('/:rentalId/ledger', ctl.adminLedgerAdd);
+router.post('/:rentalId/ledger/:ledgerId/received', ctl.adminLedgerReceive);
+
+module.exports = router;

@@ -1,0 +1,90 @@
+const svc = require('./service');
+
+const fail = (res, e) => {
+    if (e instanceof svc.RentalError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+    console.error('[rental]', e);
+    return res.status(500).json({ success: false, error: 'Something went wrong' });
+};
+const storeId = (req) => parseInt(req.params.storeId, 10);
+const actorOf = (req) => (req.storeAdmin && (req.storeAdmin.staffName || req.storeAdmin.name || req.storeAdmin.role || 'admin')) || 'admin';
+
+// ── customer ───────────────────────────────────────────────────────────────
+exports.quote = async (req, res) => {
+    try {
+        const { productId, start, end, quantity } = req.body || {};
+        const q = await svc.buildQuote(require('../config/database'), { storeId: storeId(req), productId, start, end, quantity });
+        const cap = await svc.checkCapacity(require('../config/database'), {
+            storeId: storeId(req), productId: q.quote.productId, startMs: q.window.s, endMs: q.window.e,
+            bufferMinutes: q.rc.bufferMinutes, qty: q.qty });
+        res.json({ success: true, data: { ...q.quote, available: cap.ok } });
+    } catch (e) { fail(res, e); }
+};
+
+exports.create = async (req, res) => {
+    try {
+        const { productId, start, end, quantity, note } = req.body || {};
+        const row = await svc.createRequest({
+            storeId: storeId(req),
+            customer: { customerId: req.customer.customerId, phone: req.customer.phone, name: (req.body && req.body.customerName) || null },
+            productId, start, end, quantity, note });
+        res.status(201).json({ success: true, data: row });
+    } catch (e) { fail(res, e); }
+};
+
+exports.mine = async (req, res) => {
+    try { res.json({ success: true, data: await svc.listForCustomer({ storeId: storeId(req), customerId: req.customer.customerId }) }); }
+    catch (e) { fail(res, e); }
+};
+
+exports.mineOne = async (req, res) => {
+    try { res.json({ success: true, data: await svc.getRental({ storeId: storeId(req), rentalId: req.params.rentalId, customerId: req.customer.customerId }) }); }
+    catch (e) { fail(res, e); }
+};
+
+exports.withdraw = async (req, res) => {
+    try { res.json({ success: true, data: await svc.cancelPending({ storeId: storeId(req), rentalId: req.params.rentalId, customerId: req.customer.customerId }) }); }
+    catch (e) { fail(res, e); }
+};
+
+exports.link = async (req, res) => {
+    try { res.json({ success: true, data: await svc.linkOrder({ storeId: storeId(req), rentalId: req.params.rentalId, customerId: req.customer.customerId, orderId: req.body && req.body.orderId }) }); }
+    catch (e) { fail(res, e); }
+};
+
+// ── store admin ────────────────────────────────────────────────────────────
+exports.adminList = async (req, res) => {
+    try { res.json({ success: true, data: await svc.listForStore({ storeId: storeId(req), status: req.query.status || null, limit: parseInt(req.query.limit, 10) || 100, offset: parseInt(req.query.offset, 10) || 0 }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminOne = async (req, res) => {
+    try { res.json({ success: true, data: await svc.getRental({ storeId: storeId(req), rentalId: req.params.rentalId }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminConfirm = async (req, res) => {
+    try { res.json({ success: true, data: await svc.confirm({ storeId: storeId(req), rentalId: req.params.rentalId, actor: actorOf(req) }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminDecline = async (req, res) => {
+    try { res.json({ success: true, data: await svc.decline({ storeId: storeId(req), rentalId: req.params.rentalId, actor: actorOf(req), reason: req.body && req.body.reason }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminLedgerReceive = async (req, res) => {
+    try { res.json({ success: true, data: await svc.markLedgerReceived({ storeId: storeId(req), rentalId: req.params.rentalId, ledgerId: req.params.ledgerId, method: req.body && req.body.method, reference: req.body && req.body.reference, actor: actorOf(req) }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminLedgerAdd = async (req, res) => {
+    try { const b = req.body || {}; res.status(201).json({ success: true, data: await svc.addLedgerEntry({ storeId: storeId(req), rentalId: req.params.rentalId, kind: b.kind, amount: b.amount, method: b.method, reference: b.reference, note: b.note, actor: actorOf(req), received: b.received !== false }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.unitsList = async (req, res) => {
+    try { res.json({ success: true, data: await svc.listUnits({ storeId: storeId(req), productId: req.query.productId || null }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.unitsAdd = async (req, res) => {
+    try { const b = req.body || {}; res.status(201).json({ success: true, data: await svc.addUnits({ storeId: storeId(req), productId: b.productId, count: b.count, label: b.label, serialNo: b.serialNo, note: b.note }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.unitSetActive = async (req, res) => {
+    try { res.json({ success: true, data: await svc.setUnitActive({ storeId: storeId(req), unitId: req.params.unitId, active: !(req.body && req.body.active === false) }) }); }
+    catch (e) { fail(res, e); }
+};

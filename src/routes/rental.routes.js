@@ -1,0 +1,14 @@
+// Customer-side rental routes.  Mounted at /api/store/:storeId/rentals
+const express = require('express');
+const router = express.Router({ mergeParams: true });
+const ctl = require('../rental/controller');
+const { customerAuth } = require('../middleware/customerAuth');
+
+router.post('/quote', customerAuth, ctl.quote);
+router.post('/', customerAuth, ctl.create);
+router.get('/mine', customerAuth, ctl.mine);
+router.get('/mine/:rentalId', customerAuth, ctl.mineOne);
+router.post('/mine/:rentalId/withdraw', customerAuth, ctl.withdraw);
+router.post('/mine/:rentalId/link-order', customerAuth, ctl.link);
+
+module.exports = router;
