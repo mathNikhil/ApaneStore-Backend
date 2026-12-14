@@ -302,30 +302,37 @@ async function addLedgerEntry({ storeId, rentalId, kind, amount, method, referen
 }
 
 // ── reads ──────────────────────────────────────────────────────────────────
+// Timers (auto-accept, auto-close) run lazily whenever rentals are read. lifecycle requires this file, so load it late.
+const life = () => require('./lifecycle');
+const withOverdue = (b) => { const o = life().overdueInfo(b); return { ...b, is_overdue: o.overdue, late_days_so_far: o.daysSoFar }; };
+
 async function getRental({ storeId, rentalId, customerId = null }) {
     await expireStale(pool, storeId);
+    await life().runTimers(storeId);
     const r = await pool.query('SELECT * FROM rental.bookings WHERE id=$1 AND store_id=$2 AND ($3::uuid IS NULL OR customer_id=$3::uuid)', [rentalId, storeId, customerId]);
     if (!r.rows.length) throw new RentalError('Rental not found', 404, 'NOT_FOUND');
     const [ledger, events] = await Promise.all([
         pool.query('SELECT * FROM rental.ledger WHERE rental_id=$1 ORDER BY id', [rentalId]),
         pool.query('SELECT * FROM rental.events WHERE rental_id=$1 ORDER BY id', [rentalId]),
     ]);
-    return { ...r.rows[0], ledger: ledger.rows, events: events.rows };
+    return { ...withOverdue(r.rows[0]), ledger: ledger.rows, events: events.rows };
 }
 
 async function listForStore({ storeId, status = null, limit = 100, offset = 0 }) {
     await expireStale(pool, storeId);
+    await life().runTimers(storeId);
     const r = await pool.query(
         `SELECT * FROM rental.bookings WHERE store_id=$1 AND ($2::text IS NULL OR status=$2::text)
           ORDER BY created_at DESC LIMIT $3 OFFSET $4`, [storeId, status, Math.min(200, limit), offset]);
-    return r.rows;
+    return r.rows.map(withOverdue);
 }
 
 async function listForCustomer({ storeId, customerId }) {
     await expireStale(pool, storeId);
+    await life().runTimers(storeId);
     const r = await pool.query(
         'SELECT * FROM rental.bookings WHERE store_id=$1 AND customer_id=$2 ORDER BY created_at DESC LIMIT 100', [storeId, customerId]);
-    return r.rows;
+    return r.rows.map(withOverdue);
 }
 
 
@@ -375,7 +382,7 @@ async function setUnitActive({ storeId, unitId, active }) {
 }
 
 module.exports = {
-    adminMeta,
+    adminMeta, withTx, addEvent,
     RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
     buildQuote, checkCapacity, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
     markLedgerReceived, addLedgerEntry, getRental, listForStore, listForCustomer, listUnits, addUnits, setUnitActive,

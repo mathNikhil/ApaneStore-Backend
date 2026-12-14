@@ -19,5 +19,14 @@ router.post('/:rentalId/confirm', ctl.adminConfirm);
 router.post('/:rentalId/decline', ctl.adminDecline);
 router.post('/:rentalId/ledger', ctl.adminLedgerAdd);
 router.post('/:rentalId/ledger/:ledgerId/received', ctl.adminLedgerReceive);
+router.post('/:rentalId/dispatch', ctl.adminDispatch);
+router.post('/:rentalId/delivered', ctl.adminDelivered);
+router.post('/:rentalId/accept', ctl.adminAccept);
+router.post('/:rentalId/return-transit', ctl.adminReturnTransit);
+router.post('/:rentalId/returned', ctl.adminReturned);
+router.post('/:rentalId/inspect', ctl.adminInspect);
+router.post('/:rentalId/settle', ctl.adminSettle);
+router.post('/:rentalId/refund-paid', ctl.adminRefundPaid);
+router.post('/:rentalId/close', ctl.adminClose);
 
 module.exports = router;

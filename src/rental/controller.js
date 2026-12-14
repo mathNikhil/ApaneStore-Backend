@@ -92,3 +92,26 @@ exports.unitSetActive = async (req, res) => {
     try { res.json({ success: true, data: await svc.setUnitActive({ storeId: storeId(req), unitId: req.params.unitId, active: !(req.body && req.body.active === false) }) }); }
     catch (e) { fail(res, e); }
 };
+
+// ── lifecycle (after confirmation) ─────────────────────────────────────────
+const life = require('./lifecycle');
+const wrap = (fn, code = 200) => async (req, res) => {
+    try { res.status(code).json({ success: true, data: await fn(req) }); } catch (e) { fail(res, e); }
+};
+const base = (req) => ({ storeId: storeId(req), rentalId: req.params.rentalId });
+const body = (req) => req.body || {};
+
+// customer
+exports.custAccept = wrap((req) => life.accept({ ...base(req), customerId: req.customer.customerId }));
+exports.custReturn = wrap((req) => life.requestReturn({ ...base(req), customerId: req.customer.customerId, mode: body(req).mode }));
+exports.custHandedToCourier = wrap((req) => life.markReturnInTransit({ ...base(req), customerId: req.customer.customerId, tracking: body(req).tracking }));
+// tenant
+exports.adminDispatch = wrap((req) => life.dispatch({ ...base(req), actor: actorOf(req), tracking: body(req).tracking, force: body(req).force === true }));
+exports.adminDelivered = wrap((req) => life.markDelivered({ ...base(req), actor: actorOf(req) }));
+exports.adminAccept = wrap((req) => life.accept({ ...base(req), actor: actorOf(req) }));
+exports.adminReturnTransit = wrap((req) => life.markReturnInTransit({ ...base(req), actor: actorOf(req), tracking: body(req).tracking }));
+exports.adminReturned = wrap((req) => life.markReturned({ ...base(req), actor: actorOf(req), waiveLate: body(req).waiveLate === true }));
+exports.adminInspect = wrap((req) => life.startInspection({ ...base(req), actor: actorOf(req) }));
+exports.adminSettle = wrap((req) => life.settle({ ...base(req), actor: actorOf(req), damageAmount: body(req).damageAmount || 0, lateFeeAmount: body(req).lateFeeAmount == null || body(req).lateFeeAmount === '' ? null : body(req).lateFeeAmount, note: body(req).note }));
+exports.adminRefundPaid = wrap((req) => life.markRefundPaid({ ...base(req), actor: actorOf(req), method: body(req).method, reference: body(req).reference }));
+exports.adminClose = wrap((req) => life.close({ ...base(req), actor: actorOf(req) }));
