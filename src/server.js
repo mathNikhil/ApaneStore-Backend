@@ -384,6 +384,7 @@ app.use('/api/admin/login', superAdminLoginLimiter);
 app.use('/api/admin', adminRoutes);
 app.use('/api/store/:storeId/admin/orders', storeAdminOrdersRoutes);
 app.use('/api/store/:storeId/admin/rentals', require('./routes/store-admin/rentals.routes'));
+app.use('/api/store/:storeId/admin/store-info', require('./routes/store-admin/storeInfo.routes'));
 app.use('/api/store/:storeId/admin/couriers', storeAdminCouriersRoutes);
 app.use('/api/store/:storeId/admin/returns', storeAdminReturnsRoutes);
 app.use('/api/store/:storeId/admin/customers', storeAdminCustomersRoutes);
