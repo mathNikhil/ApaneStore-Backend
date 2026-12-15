@@ -112,7 +112,7 @@ describe('rental settings on store save', () => {
 
   test('rental store keeps cleaned settings', async () => {
     const cfg = await saved('rental', 'rental', { enabled: true, lateFeePercent: 9999, advancePercent: -5, graceHours: 'x', autoCloseDays: 99, evil: '<x>' });
-    expect(cfg.rental).toEqual({ enabled: true, lateFeePercent: 500, graceHours: 24, advancePercent: 0, pendingExpiryHours: 24, autoCloseDays: 10, autoAcceptHours: 12, terms: '' });
+    expect(cfg.rental).toEqual({ enabled: true, lateFeePercent: 500, graceHours: 24, handoverMode: 'walkin', advancePercent: 0, pendingExpiryHours: 24, autoCloseDays: 10, autoAcceptHours: 12, terms: '' });
   });
   test('product and service stores never store rental settings', async () => {
     expect((await saved('product', 'product', { enabled: true })).rental).toBeUndefined();

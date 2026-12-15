@@ -17,6 +17,7 @@ function sanitizeRentalSettings(input) {
         pendingExpiryHours: Math.floor(num(s.pendingExpiryHours, 1, 168, 24)),
         autoCloseDays: Math.floor(num(s.autoCloseDays, 7, 10, 7)),
         autoAcceptHours: Math.floor(num(s.autoAcceptHours, 1, 72, 12)),
+        handoverMode: ['walkin', 'company_delivery', 'customer_delivery'].includes(s.handoverMode) ? s.handoverMode : 'walkin',
         terms: String(s.terms || '').slice(0, 4000),
     };
 }

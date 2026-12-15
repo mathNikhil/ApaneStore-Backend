@@ -16,7 +16,7 @@ exports.quote = async (req, res) => {
         const cap = await svc.checkCapacity(require('../config/database'), {
             storeId: storeId(req), productId: q.quote.productId, startMs: q.window.s, endMs: q.window.e,
             bufferMinutes: q.rc.bufferMinutes, qty: q.qty });
-        res.json({ success: true, data: { ...q.quote, available: cap.ok } });
+        res.json({ success: true, data: { ...q.quote, available: cap.ok, unavailableReason: cap.ok ? null : (cap.reason === 'NO_UNITS' ? 'NO_UNITS' : 'DATES') } });
     } catch (e) { fail(res, e); }
 };
 

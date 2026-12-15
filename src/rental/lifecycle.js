@@ -37,7 +37,7 @@ function overdueInfo(b, now = Date.now()) {
 // ── one guarded step ───────────────────────────────────────────────────────
 const COLS = new Set(['dispatched_at', 'delivered_at', 'accepted_at', 'return_requested_at', 'return_mode', 'handed_over_at',
     'returned_at', 'inspection_at', 'refund_initiated_at', 'refund_paid_at', 'closed_at', 'tracking_out', 'tracking_back',
-    'late_days', 'late_fee_amount', 'damage_amount', 'inspection_note']);
+    'late_days', 'late_fee_amount', 'damage_amount', 'inspection_note', 'requested_start', 'requested_end', 'block_start', 'block_end']);
 
 async function step({ storeId, rentalId, customerId = null, from, to, set = {}, actorType, actor, note, before }) {
     return svc.withTx(async (db) => {
@@ -81,8 +81,28 @@ async function dispatch({ storeId, rentalId, actor, tracking, force = false }) {
     });
 }
 
+// The rental clock starts when the customer has the item. Walk-in: the store hands it over from "confirmed".
+// Delivery: the store marks it delivered after dispatch. Either way the booked length is kept and the period is moved to start now,
+// so the end time, and with it the late-fee deadline, counts from receipt.
 async function markDelivered({ storeId, rentalId, actor }) {
-    return step({ storeId, rentalId, from: ['dispatched'], to: 'delivered', actorType: 'tenant', actor, set: { delivered_at: new Date().toISOString() } });
+    const now = Date.now();
+    return step({
+        storeId, rentalId, from: ['confirmed', 'dispatched'], to: 'delivered', actorType: 'tenant', actor,
+        note: 'Rental period starts now',
+        set: { delivered_at: new Date(now).toISOString() },
+        before: async (db, b) => {
+            if (b.status === 'confirmed') {
+                const p = await db.query(`SELECT COUNT(*)::int AS n FROM rental.ledger WHERE rental_id=$1 AND status='pending' AND kind IN ('advance','deposit')`, [b.id]);
+                if (p.rows[0].n > 0) throw new RentalError('Advance or deposit not received yet', 409, 'PAYMENT_PENDING');
+            }
+            const len = new Date(b.requested_end).getTime() - new Date(b.requested_start).getTime();
+            const buf = Number(b.buffer_minutes || 0) * 60000;
+            return {
+                requested_start: new Date(now).toISOString(), requested_end: new Date(now + len).toISOString(),
+                block_start: new Date(now).toISOString(), block_end: new Date(now + len + buf).toISOString(),
+            };
+        },
+    });
 }
 
 // Customer taps "received", or the tenant records it for them. If nobody does, it is accepted after autoAcceptHours.
