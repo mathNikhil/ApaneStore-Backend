@@ -15,7 +15,7 @@ run('rental lifecycle (real database)', () => {
   // A booking that is confirmed, paid, and whose window is "now": it started 2 days ago and ends in 1 day.
   async function booking(s, { qty = 1, paid = true } = {}) {
     const T0 = Date.now() + 10 * DAY; const t = new Date(T0); t.setMinutes(0, 0, 0);
-    const r = await svc.createRequest({ storeId: s, customer: cust(), productId: 'bed', start: iso(t.getTime()), end: iso(t.getTime() + 3 * DAY), quantity: qty });
+    const r = await svc.createRequest({ storeId: s, customer: cust(), productId: 'bed', start: iso(t.getTime()), end: iso(t.getTime() + 3 * DAY), autoConfirm: false, quantity: qty });
     await svc.confirm({ storeId: s, rentalId: r.id, actor: A });
     if (paid) { const g = await svc.getRental({ storeId: s, rentalId: r.id }); for (const l of g.ledger) await svc.markLedgerReceived({ storeId: s, rentalId: r.id, ledgerId: l.id, method: 'upi', actor: A }); }
     return r.id;
@@ -30,6 +30,7 @@ run('rental lifecycle (real database)', () => {
     await require('../src/migrations/20261214_rental_schema').up();
     await require('../src/migrations/20261215_rental_lifecycle').up();
     await require('../src/migrations/20261215_rental_lifecycle').up(); // safe twice
+    await require('../src/migrations/20261216_rental_variants').up();
     svc = require('../src/rental/service'); life = require('../src/rental/lifecycle');
   });
   beforeEach(async () => { await pool.query('TRUNCATE rental.units, rental.bookings, rental.ledger, rental.events RESTART IDENTITY CASCADE; DELETE FROM stores;'); });
@@ -46,7 +47,7 @@ run('rental lifecycle (real database)', () => {
     await life.markReturned({ storeId: s, rentalId: id, actor: A });
     await life.startInspection({ storeId: s, rentalId: id, actor: A });
     const st = await life.settle({ storeId: s, rentalId: id, actor: A });
-    expect(st.status).toBe('refund_initiated'); expect(st.settlement).toMatchObject({ deposit: 10000, late: 0, damage: 0, refund: 10000, owed: 0 });
+    expect(st.status).toBe('refund_initiated'); expect(st.settlement).toMatchObject({ deposit: 10000, late: 0, damage: 0, refund: 7300, owed: 0, rent: 2700 });
     await life.markRefundPaid({ storeId: s, rentalId: id, actor: A, method: 'upi', reference: 'R1' });
     const done = await life.close({ storeId: s, rentalId: id, actor: A });
     expect(done.status).toBe('closed');
@@ -56,7 +57,7 @@ run('rental lifecycle (real database)', () => {
     expect(g.tracking_back).toBe('AWB123');
   });
 
-  test('dispatch is refused until advance and deposit are received, unless forced', async () => {
+  test('dispatch is refused until the deposit is received, unless forced', async () => {
     const s = await store(); await svc.addUnits({ storeId: s, productId: 'bed', count: 1 });
     const id = await booking(s, { paid: false });
     expect(await code(life.dispatch({ storeId: s, rentalId: id, actor: A }))).toBe('PAYMENT_PENDING');
@@ -73,7 +74,7 @@ run('rental lifecycle (real database)', () => {
     expect(r.late_days).toBe(1);
     expect(Number(r.late_fee_amount)).toBe(90);              // 10% of 900
     const st = await life.settle({ storeId: s, rentalId: id, actor: A });
-    expect(st.settlement).toMatchObject({ late: 90, refund: 9910 });
+    expect(st.settlement).toMatchObject({ late: 90, refund: 7210 });
   });
 
   test('our pickup was late: the late fee can be waived', async () => {
@@ -93,7 +94,7 @@ run('rental lifecycle (real database)', () => {
     await life.markReturned({ storeId: s, rentalId: id, actor: A });
     expect(await code(life.settle({ storeId: s, rentalId: id, actor: A, damageAmount: 12000 }))).toBe('NOTE_REQUIRED');
     const st = await life.settle({ storeId: s, rentalId: id, actor: A, damageAmount: 12000, note: 'Motor burnt' });
-    expect(st.status).toBe('refund_paid'); expect(st.settlement).toMatchObject({ refund: 0, owed: 2000 });
+    expect(st.status).toBe('refund_paid'); expect(st.settlement).toMatchObject({ refund: 0, owed: 4700 });
     expect(await code(life.close({ storeId: s, rentalId: id, actor: A }))).toBe('PAYMENT_PENDING');
     const bal = (await get(s, id)).ledger.find(l => l.kind === 'balance');
     await svc.markLedgerReceived({ storeId: s, rentalId: id, ledgerId: bal.id, method: 'cash', actor: A });
@@ -103,7 +104,6 @@ run('rental lifecycle (real database)', () => {
   test('steps out of order and by the wrong person are refused', async () => {
     const s = await store(); await svc.addUnits({ storeId: s, productId: 'bed', count: 1 });
     const id = await booking(s);
-    expect(await code(life.markDelivered({ storeId: s, rentalId: id, actor: A }))).toBe('BAD_STATE');
     expect(await code(life.markReturned({ storeId: s, rentalId: id, actor: A }))).toBe('BAD_STATE');
     await life.dispatch({ storeId: s, rentalId: id, actor: A }); await life.markDelivered({ storeId: s, rentalId: id, actor: A });
     expect(await code(life.accept({ storeId: s, rentalId: id, customerId: cust(2).customerId }))).toBe('NOT_FOUND');

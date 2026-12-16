@@ -169,14 +169,18 @@ async function settle({ storeId, rentalId, actor, damageAmount = 0, lateFeeAmoun
         before: async (db, b) => {
             const late = lateFeeAmount == null ? Number(b.late_fee_amount) : money(lateFeeAmount);
             const deposit = await ledgerReceivedTotal(db, b.id, 'deposit');
-            const deductions = money(late + dmg);
+            // Rent (with GST) comes out of the deposit, together with late fee and damage.
+            let bd = b.breakdown; if (typeof bd === 'string') { try { bd = JSON.parse(bd); } catch (_) { bd = {}; } }
+            const rentTotal = money(Number(b.rental_amount) + Number((bd && bd.gstAmount) || 0));
+            const deductions = money(rentTotal + late + dmg);
             const refund = money(Math.max(0, deposit - deductions));
             const owed = money(Math.max(0, deductions - deposit));
+            if (rentTotal > 0) await db.query(`INSERT INTO rental.ledger (rental_id, store_id, kind, status, amount, note, created_by, settled_at) VALUES ($1,$2,'rent','received',$3,$4,$5,NOW())`, [b.id, storeId, rentTotal, 'Rent' + (Number(bd && bd.gstAmount) > 0 ? ' incl. GST' : '') + ', taken from the deposit', actor || null]);
             if (late > 0) await db.query(`INSERT INTO rental.ledger (rental_id, store_id, kind, status, amount, note, created_by, settled_at) VALUES ($1,$2,'late_fee','received',$3,$4,$5,NOW())`, [b.id, storeId, late, `${b.late_days} day(s) late`, actor || null]);
             if (dmg > 0) await db.query(`INSERT INTO rental.ledger (rental_id, store_id, kind, status, amount, note, created_by, settled_at) VALUES ($1,$2,'deduction','received',$3,$4,$5,NOW())`, [b.id, storeId, dmg, String(note).slice(0, 200), actor || null]);
             if (refund > 0) await db.query(`INSERT INTO rental.ledger (rental_id, store_id, kind, status, amount, created_by) VALUES ($1,$2,'refund','pending',$3,$4)`, [b.id, storeId, refund, actor || null]);
             if (owed > 0) await db.query(`INSERT INTO rental.ledger (rental_id, store_id, kind, status, amount, note, created_by) VALUES ($1,$2,'balance','pending',$3,'Charges above the deposit',$4)`, [b.id, storeId, owed, actor || null]);
-            out = { deposit, late, damage: dmg, refund, owed };
+            out = { deposit, rent: rentTotal, late, damage: dmg, refund, owed };
             return { late_fee_amount: late };
         },
     });

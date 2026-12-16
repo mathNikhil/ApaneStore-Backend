@@ -13,7 +13,7 @@ function sanitizeRentalSettings(input) {
         enabled: s.enabled === true,
         lateFeePercent: num(s.lateFeePercent, 0, 500, 0),
         graceHours: Math.floor(num(s.graceHours, 0, 168, 24)),
-        advancePercent: num(s.advancePercent, 0, 100, 0),
+        advancePercent: 0, // retired: the deposit is the only money held
         pendingExpiryHours: Math.floor(num(s.pendingExpiryHours, 1, 168, 24)),
         autoCloseDays: Math.floor(num(s.autoCloseDays, 7, 10, 7)),
         autoAcceptHours: Math.floor(num(s.autoAcceptHours, 1, 72, 12)),

@@ -4,7 +4,7 @@ const router = express.Router({ mergeParams: true });
 const ctl = require('../rental/controller');
 const { customerAuth } = require('../middleware/customerAuth');
 
-router.post('/quote', customerAuth, ctl.quote);
+router.post('/quote', ctl.quote); // public: price and availability are not secret, so guests see them too
 router.post('/', customerAuth, ctl.create);
 router.get('/mine', customerAuth, ctl.mine);
 router.get('/mine/:rentalId', customerAuth, ctl.mineOne);

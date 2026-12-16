@@ -27,7 +27,7 @@ run('rental backend (real database)', () => {
   }
   const cust = (n = 1) => ({ customerId: `00000000-0000-0000-0000-00000000000${n}`, phone: `90000000${n}`, name: `Cust ${n}` });
   async function units(storeId, n, product = 'bed') { await svc.addUnits({ storeId, productId: product, count: n }); }
-  const req = (storeId, startMs, endMs, extra = {}) => svc.createRequest({ storeId, customer: cust(), productId: 'bed', start: iso(startMs), end: iso(endMs), ...extra });
+  const req = (storeId, startMs, endMs, extra = {}) => svc.createRequest({ storeId, customer: cust(), productId: 'bed', start: iso(startMs), end: iso(endMs), autoConfirm: false, ...extra });
   const code = async (p) => { try { await p; return 'OK'; } catch (e) { return e.code || e.message; } };
 
   beforeAll(async () => {
@@ -37,6 +37,8 @@ run('rental backend (real database)', () => {
     migration = require('../src/migrations/20261214_rental_schema');
     await migration.up();
     await migration.up(); // must be safe to run twice
+    await require('../src/migrations/20261215_rental_lifecycle').up();
+    await require('../src/migrations/20261216_rental_variants').up();
     svc = require('../src/rental/service');
     express = require('express'); request = require('supertest'); jwt = require('jsonwebtoken');
     const d = new Date(Date.now() + 10 * DAY); d.setMinutes(0, 0, 0); T0 = d.getTime();
@@ -51,9 +53,69 @@ run('rental backend (real database)', () => {
     expect(q.quote.rentalAmount).toBe(3300);
     expect(q.quote.breakdownText).toBe('3 days × ₹900 + 4 hours × ₹150');
     expect(q.quote.depositAmount).toBe(10000);
-    expect(q.quote.advanceAmount).toBe(1650);
+    expect(q.quote.advanceAmount).toBe(0);
+    expect(q.quote.rentTotal).toBe(3300);
     expect(q.quote.lateFeePerDay).toBe(90);
-    expect(q.quote.totalDueAtBooking).toBe(11650);
+    expect(q.quote.totalDueAtBooking).toBe(10000);
+  });
+  test('GST is added to the rent from the store GST setting, never to the deposit', async () => {
+    const s = await addStore('rental', config({ cart: { enableGST: true, gstRate: 18 } })); await units(s, 1);
+    const q = await svc.buildQuote(pool, { storeId: s, productId: 'bed', start: iso(T0), end: iso(T0 + 3 * DAY + 4 * HOUR) });
+    expect(q.quote).toMatchObject({ rentalAmount: 3300, gstPercent: 18, gstAmount: 594, rentTotal: 3894, depositAmount: 10000, totalDueAtBooking: 10000 });
+    const off = await addStore('rental', config({ cart: { enableGST: false, gstRate: 18 } })); await units(off, 1);
+    const q2 = await svc.buildQuote(pool, { storeId: off, productId: 'bed', start: iso(T0), end: iso(T0 + DAY) });
+    expect(q2.quote.gstAmount).toBe(0);
+    const cfg3 = config({ cart: { enableGST: true, gstRate: 18 } }); cfg3.products.categories[0].products[0].gstRate = 5;
+    const own = await addStore('rental', cfg3); await units(own, 1);
+    const q3 = await svc.buildQuote(pool, { storeId: own, productId: 'bed', start: iso(T0), end: iso(T0 + DAY) });
+    expect(q3.quote).toMatchObject({ gstPercent: 5, gstAmount: 45 });   // the product's own rate wins over the store rate
+  });
+  test('free units mean an instant booking; a full window is refused and nothing is kept', async () => {
+    const s = await addStore(); await units(s, 1);
+    const r1 = await svc.createRequest({ storeId: s, customer: cust(), productId: 'bed', start: iso(T0), end: iso(T0 + DAY) });
+    expect(r1.status).toBe('confirmed');
+    expect((await svc.getRental({ storeId: s, rentalId: r1.id })).ledger.map(l => l.kind)).toEqual(['deposit']);
+    expect(await code(svc.createRequest({ storeId: s, customer: cust(2), productId: 'bed', start: iso(T0 + HOUR), end: iso(T0 + DAY) }))).toBe('UNAVAILABLE');
+    const left = await pool.query("SELECT COUNT(*)::int n FROM rental.bookings WHERE store_id=$1", [s]);
+    expect(left.rows[0].n).toBe(1);
+  });
+  test('stock is per variant and size: a variant with no units is not available, others are independent', async () => {
+    const s = await addStore();
+    await svc.addUnits({ storeId: s, productId: 'bed', count: 1, variantKey: 'v1:s1' });
+    await svc.addUnits({ storeId: s, productId: 'bed', count: 1, variantKey: 'v2:s2' });
+    const mk = (variantKey, from, to) => svc.createRequest({ storeId: s, customer: cust(), productId: 'bed', start: iso(from), end: iso(to), variantKey });
+    expect((await mk('v1:s1', T0, T0 + DAY)).status).toBe('confirmed');
+    expect(await code(mk('v1:s1', T0 + HOUR, T0 + DAY))).toBe('UNAVAILABLE');      // that variant is taken
+    expect((await mk('v2:s2', T0 + HOUR, T0 + DAY)).status).toBe('confirmed');      // another variant is not
+    expect(await code(mk('v3:s3', T0, T0 + DAY))).toBe('UNAVAILABLE');              // no units for this variant at all
+    const q = await svc.checkCapacity(pool, { storeId: s, productId: 'bed', startMs: T0, endMs: T0 + DAY, bufferMinutes: 4 * 60, qty: 1, variantKey: 'v3:s3' });
+    expect(q.reason).toBe('NO_UNITS');
+  });
+  test('next available start is offered when the window is full', async () => {
+    const s = await addStore(); await units(s, 1);
+    await svc.createRequest({ storeId: s, customer: cust(), productId: 'bed', start: iso(T0), end: iso(T0 + DAY) });
+    const n = await svc.nextAvailable(pool, { storeId: s, productId: 'bed', startMs: T0 + HOUR, endMs: T0 + HOUR + 6 * HOUR, bufferMinutes: 4 * 60, qty: 1 });
+    expect(new Date(n).getTime()).toBe(T0 + DAY + 4 * HOUR);   // when the first rental ends plus the buffer
+  });
+  test('deposit methods: fixed, percent of item value, multiplier of daily rent with a cap', async () => {
+    const mk = (rental, extra = {}) => { const c = config(); const p = c.products.categories[0].products[0];
+      p.variations = [{ id: 'v1', name: 'Std', sizes: [{ id: 's1', size: '1', unit: 'pc', price: '2000' }, { id: 's2', size: '2', unit: 'pc', price: '5000' }] }];
+      p.rental = { ...p.rental, ...rental }; return addStore('rental', { ...c, ...extra }); };
+    const quote = async (s, qty = 1, variantKey = '') => (await svc.buildQuote(pool, { storeId: s, productId: 'bed', start: iso(T0), end: iso(T0 + DAY), quantity: qty, variantKey })).quote;
+    const fixed = await mk({}); expect((await quote(fixed)).depositAmount).toBe(10000);
+    const pct = await mk({ depositMode: 'percent', depositPercent: 40 });
+    expect((await quote(pct, 1, 'v1:s1')).depositAmount).toBe(800);            // 40% of the price of the picked size
+    expect((await quote(pct, 1, 'v1:s2')).depositAmount).toBe(2000);           // another size, another deposit
+    expect((await quote(pct, 2, 'v1:s1')).depositAmount).toBe(1600);           // per unit
+    const val = await mk({ depositMode: 'percent', depositPercent: 50, itemValue: 30000 });
+    expect((await quote(val, 1, 'v1:s1')).depositAmount).toBe(15000);          // replacement value wins over the sale price
+    const mult = await mk({ depositMode: 'multiplier', depositMultiplier: 2 });
+    expect((await quote(mult)).depositAmount).toBe(1800);                      // 2 x 900/day
+    const cap = await mk({ depositMode: 'multiplier', depositMultiplier: 2, depositCap: 1500 });
+    expect((await quote(cap)).depositAmount).toBe(1500);
+    const none = await mk({ depositMode: 'percent', depositPercent: 40, itemValue: 0 }); 
+    const c2 = config(); c2.products.categories[0].products[0].rental = { mode: 'rent', rates: { day: 900 }, depositMode: 'percent', depositPercent: 40 };
+    const noPrice = await addStore('rental', c2); expect((await quote(noPrice)).depositAmount).toBe(0);   // nothing to take a percentage of
   });
   test('quantity scales price and deposit', async () => {
     const s = await addStore(); await units(s, 3);
@@ -134,7 +196,7 @@ run('rental backend (real database)', () => {
     const res = await Promise.all([1, 2, 3].map(() => code(svc.confirm({ storeId: s, rentalId: r.id }))));
     expect(res.filter(x => x === 'OK').length).toBe(1);
     const l = await pool.query('SELECT COUNT(*)::int n FROM rental.ledger WHERE rental_id=$1', [r.id]);
-    expect(l.rows[0].n).toBe(2);
+    expect(l.rows[0].n).toBe(1);
   });
   test('deactivated units no longer count', async () => {
     const s = await addStore(); await units(s, 1);
@@ -144,11 +206,11 @@ run('rental backend (real database)', () => {
   });
 
   // ── lifecycle ──
-  test('confirm writes advance and deposit as pending ledger lines and records history', async () => {
+  test('confirm writes only the deposit as a pending ledger line and records history', async () => {
     const s = await addStore(); await units(s, 1);
     const r = await req(s, T0, T0 + 3 * DAY + 4 * HOUR); await svc.confirm({ storeId: s, rentalId: r.id, actor: 'owner' });
     const d = await svc.getRental({ storeId: s, rentalId: r.id });
-    expect(d.ledger.map(l => [l.kind, l.status, Number(l.amount)])).toEqual([['advance', 'pending', 1650], ['deposit', 'pending', 10000]]);
+    expect(d.ledger.map(l => [l.kind, l.status, Number(l.amount)])).toEqual([['deposit', 'pending', 10000]]);
     expect(d.events.map(e => e.to_status)).toEqual(['pending', 'confirmed']);
     expect(new Date(d.block_end).getTime()).toBe(T0 + 3 * DAY + 4 * HOUR + 4 * HOUR);
   });

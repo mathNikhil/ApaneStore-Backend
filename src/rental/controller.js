@@ -11,22 +11,23 @@ const actorOf = (req) => (req.storeAdmin && (req.storeAdmin.staffName || req.sto
 // ── customer ───────────────────────────────────────────────────────────────
 exports.quote = async (req, res) => {
     try {
-        const { productId, start, end, quantity } = req.body || {};
-        const q = await svc.buildQuote(require('../config/database'), { storeId: storeId(req), productId, start, end, quantity });
+        const { productId, start, end, quantity, variantKey } = req.body || {};
+        const q = await svc.buildQuote(require('../config/database'), { storeId: storeId(req), productId, start, end, quantity, variantKey });
         const cap = await svc.checkCapacity(require('../config/database'), {
             storeId: storeId(req), productId: q.quote.productId, startMs: q.window.s, endMs: q.window.e,
-            bufferMinutes: q.rc.bufferMinutes, qty: q.qty });
-        res.json({ success: true, data: { ...q.quote, available: cap.ok, unavailableReason: cap.ok ? null : (cap.reason === 'NO_UNITS' ? 'NO_UNITS' : 'DATES') } });
+            bufferMinutes: q.rc.bufferMinutes, qty: q.qty, variantKey });
+        const next = cap.ok || cap.reason === 'NO_UNITS' ? null : await svc.nextAvailable(require('../config/database'), { storeId: storeId(req), productId: q.quote.productId, startMs: q.window.s, endMs: q.window.e, bufferMinutes: q.rc.bufferMinutes, qty: q.qty, variantKey });
+        res.json({ success: true, data: { ...q.quote, available: cap.ok, unavailableReason: cap.ok ? null : (cap.reason === 'NO_UNITS' ? 'NO_UNITS' : 'DATES'), nextAvailable: next } });
     } catch (e) { fail(res, e); }
 };
 
 exports.create = async (req, res) => {
     try {
-        const { productId, start, end, quantity, note, variantLabel } = req.body || {};
+        const { productId, start, end, quantity, note, variantLabel, variantKey } = req.body || {};
         const row = await svc.createRequest({
             storeId: storeId(req),
             customer: { customerId: req.customer.customerId, phone: req.customer.phone, name: (req.body && req.body.customerName) || null },
-            productId, start, end, quantity, note, variantLabel });
+            productId, start, end, quantity, note, variantLabel, variantKey });
         res.status(201).json({ success: true, data: row });
     } catch (e) { fail(res, e); }
 };
@@ -85,7 +86,7 @@ exports.unitsList = async (req, res) => {
     catch (e) { fail(res, e); }
 };
 exports.unitsAdd = async (req, res) => {
-    try { const b = req.body || {}; res.status(201).json({ success: true, data: await svc.addUnits({ storeId: storeId(req), productId: b.productId, count: b.count, label: b.label, serialNo: b.serialNo, note: b.note }) }); }
+    try { const b = req.body || {}; res.status(201).json({ success: true, data: await svc.addUnits({ storeId: storeId(req), productId: b.productId, count: b.count, label: b.label, serialNo: b.serialNo, note: b.note, variantKey: b.variantKey }) }); }
     catch (e) { fail(res, e); }
 };
 exports.unitSetActive = async (req, res) => {

@@ -59,6 +59,11 @@ function rentalConfigOf(product) {
         canRent: mode === 'rent' || mode === 'both',
         rates: cleanRates(rc.rates),
         deposit: money(Math.max(0, Number(rc.deposit) || 0)),
+        depositMode: ['fixed', 'percent', 'multiplier'].includes(rc.depositMode) ? rc.depositMode : 'fixed',
+        depositPercent: Math.min(500, Math.max(0, Number(rc.depositPercent) || 0)),
+        depositMultiplier: Math.min(100, Math.max(0, Number(rc.depositMultiplier) || 0)),
+        depositCap: money(Math.max(0, Number(rc.depositCap) || 0)),
+        itemValue: money(Math.max(0, Number(rc.itemValue) || 0)),
         bufferMinutes: Math.max(0, Math.round((Number(rc.bufferHours) || 0) * 60)),
         minHours: Math.max(0, Number(rc.minHours) || 0),
     };
@@ -76,7 +81,35 @@ function parseWindow(start, end, { minHours, maxDays }, now = Date.now()) {
     return { s, e, hours };
 }
 
-async function buildQuote(db, { storeId, productId, start, end, quantity = 1 }, now = Date.now()) {
+// Price of the picked variant and size when bought (variantKey is "variationId:sizeId"); the first size if none was picked.
+function salePriceOf(product, variantKey = '') {
+    const [vid, sid] = String(variantKey || '').split(':');
+    const vars = product.variations || [];
+    let size = null;
+    if (vid) { const v = vars.find(x => String(x.id) === vid); size = v && (v.sizes || []).find(z => String(z.id) === sid); }
+    if (!size) size = vars[0] && (vars[0].sizes || [])[0];
+    const price = size ? parseFloat(size.price) : NaN;
+    return Number.isFinite(price) ? price : 0;
+}
+
+// Security deposit for one unit. Three ways, chosen per product:
+//   fixed       a set rupee amount
+//   percent     a share of the item's value (the replacement value if set, else the price it is sold at)
+//   multiplier  a number of days of rent, with an optional cap
+function depositPerUnit(rc, product, variantKey, dayRate) {
+    if (rc.depositMode === 'percent') {
+        const value = rc.itemValue > 0 ? rc.itemValue : salePriceOf(product, variantKey);
+        return { amount: money(value * rc.depositPercent / 100), rule: `${rc.depositPercent}% of item value ${value > 0 ? '₹' + value : ''}`.trim() };
+    }
+    if (rc.depositMode === 'multiplier') {
+        const raw = dayRate * rc.depositMultiplier;
+        const amount = money(rc.depositCap > 0 ? Math.min(raw, rc.depositCap) : raw);
+        return { amount, rule: `${rc.depositMultiplier} x daily rent${rc.depositCap > 0 ? ', capped at ₹' + rc.depositCap : ''}` };
+    }
+    return { amount: rc.deposit, rule: 'fixed' };
+}
+
+async function buildQuote(db, { storeId, productId, start, end, quantity = 1, variantKey = '' }, now = Date.now()) {
     const store = await loadStore(db, storeId);
     assertRentalStore(store);
     const settings = settingsOf(store);
@@ -91,8 +124,17 @@ async function buildQuote(db, { storeId, productId, start, end, quantity = 1 }, 
     const w = parseWindow(start, end, { minHours: rc.minHours, maxDays: DEFAULTS.maxDays }, now);
     const combo = cheapestCombination(w.hours, rc.rates);
     const rentalAmount = money(combo.total * qty);
-    const deposit = money(rc.deposit * qty);
-    const advance = money(rentalAmount * settings.advancePercent / 100);
+    const dayRate0 = rc.rates.day || (rc.rates.hour ? rc.rates.hour * 24 : 0);
+    const dep = depositPerUnit(rc, product, variantKey, dayRate0);
+    const deposit = money(dep.amount * qty);
+    // No advance: the deposit is the only money held. Rent (plus GST) is taken from it when the item comes back.
+    const cartCfg = (store.config && store.config.cart) || {};
+    // Same GST rate the product carries when it is bought; the store rate if the product has none.
+    const own = product.gstRate;
+    const rateUsed = (own !== null && own !== undefined && own !== '' && Number.isFinite(Number(own))) ? Number(own) : Number(cartCfg.gstRate);
+    const gstPercent = cartCfg.enableGST ? Math.max(0, Math.min(100, rateUsed || 0)) : 0;
+    const gstAmount = money(rentalAmount * gstPercent / 100);
+    const advance = 0;
     const dayRate = rc.rates.day || (rc.rates.hour ? rc.rates.hour * 24 : 0);
     const lateFeePerDay = money(dayRate * qty * settings.lateFeePercent / 100);
     return {
@@ -102,8 +144,8 @@ async function buildQuote(db, { storeId, productId, start, end, quantity = 1 }, 
             start: new Date(w.s).toISOString(), end: new Date(w.e).toISOString(),
             hours: w.hours, quantity: qty,
             parts: combo.parts, breakdownText: describe(combo.parts),
-            rentalAmount, depositAmount: deposit, advanceAmount: advance,
-            totalDueAtBooking: money(advance + deposit),
+            rentalAmount, gstPercent, gstAmount, rentTotal: money(rentalAmount + gstAmount), depositAmount: deposit, depositRule: dep.rule, advanceAmount: advance,
+            totalDueAtBooking: deposit,
             lateFeePerDay, graceHours: settings.graceHours,
             bufferMinutes: rc.bufferMinutes,
         },
@@ -121,25 +163,46 @@ function peakUse(existing, newStart, newEnd, newQty) {
     return peak;
 }
 
-async function unitCount(db, storeId, productId) {
-    const r = await db.query('SELECT COUNT(*)::int AS n FROM rental.units WHERE store_id=$1 AND product_id=$2 AND active', [storeId, String(productId)]);
-    return r.rows[0].n;
+// Which pool of units serves this variant/size. Units added for that exact variant win; otherwise the product's shared pool ('').
+async function resolvePool(db, storeId, productId, variantKey = '', exact = false) {
+    const key = String(variantKey || '');
+    const count = async (k) => (await db.query('SELECT COUNT(*)::int AS n FROM rental.units WHERE store_id=$1 AND product_id=$2 AND variant_key=$3 AND active', [storeId, String(productId), k])).rows[0].n;
+    if (key) { const n = await count(key); if (n > 0 || exact) return { key, units: n }; }
+    return { key: '', units: await count('') };
 }
 
-async function checkCapacity(db, { storeId, productId, startMs, endMs, bufferMinutes, qty, excludeId = null }) {
-    const units = await unitCount(db, storeId, productId);
-    if (units < 1) return { ok: false, units, reason: 'NO_UNITS' };
+async function checkCapacity(db, { storeId, productId, startMs, endMs, bufferMinutes, qty, excludeId = null, variantKey = '', exact = false }) {
+    const pool_ = await resolvePool(db, storeId, productId, variantKey, exact);
+    const units = pool_.units;
+    if (units < 1) return { ok: false, units, reason: 'NO_UNITS', pool: pool_.key };
     const blockEnd = endMs + bufferMinutes * 60000;
     const r = await db.query(
         `SELECT quantity, EXTRACT(EPOCH FROM block_start)*1000 AS bs, EXTRACT(EPOCH FROM block_end)*1000 AS be
            FROM rental.bookings
-          WHERE store_id=$1 AND product_id=$2 AND status = ANY($3)
+          WHERE store_id=$1 AND product_id=$2 AND variant_key=$7 AND status = ANY($3)
             AND block_start < to_timestamp($5/1000.0) AND block_end > to_timestamp($4/1000.0)
             AND ($6::uuid IS NULL OR id <> $6::uuid)`,
-        [storeId, String(productId), BLOCKING, startMs, blockEnd, excludeId]);
+        [storeId, String(productId), BLOCKING, startMs, blockEnd, excludeId, pool_.key]);
     const existing = r.rows.map(x => ({ quantity: x.quantity, block_start: Number(x.bs), block_end: Number(x.be) }));
     const peak = peakUse(existing, startMs, blockEnd, qty);
-    return { ok: peak <= units, units, peak };
+    return { ok: peak <= units, units, peak, pool: pool_.key };
+}
+
+// When a window is full: the earliest start (same length) that fits, looking at the moments bookings end.
+async function nextAvailable(db, { storeId, productId, startMs, endMs, bufferMinutes, qty, variantKey = '' }) {
+    const pool_ = await resolvePool(db, storeId, productId, variantKey);
+    if (pool_.units < 1) return null;
+    const len = endMs - startMs;
+    const r = await db.query(
+        `SELECT DISTINCT EXTRACT(EPOCH FROM block_end)*1000 AS be FROM rental.bookings
+          WHERE store_id=$1 AND product_id=$2 AND variant_key=$3 AND status = ANY($4) AND block_end > to_timestamp($5/1000.0)
+          ORDER BY be LIMIT 30`, [storeId, String(productId), pool_.key, BLOCKING, startMs]);
+    for (const row of r.rows) {
+        const s0 = Math.ceil(Number(row.be) / 60000) * 60000;
+        const c = await checkCapacity(db, { storeId, productId, startMs: s0, endMs: s0 + len, bufferMinutes, qty, variantKey: pool_.key, exact: true });
+        if (c.ok) return new Date(s0).toISOString();
+    }
+    return null;
 }
 
 const lockProduct = (client, storeId, productId) =>
@@ -164,8 +227,8 @@ async function expireStale(db, storeId = null) {
     return r.rowCount;
 }
 
-async function createRequest({ storeId, customer, productId, start, end, quantity = 1, note = null, variantLabel = null }) {
-    const q = await buildQuote(pool, { storeId, productId, start, end, quantity });
+async function createRequest({ storeId, customer, productId, start, end, quantity = 1, note = null, variantLabel = null, variantKey = '', autoConfirm = true }) {
+    const q = await buildQuote(pool, { storeId, productId, start, end, quantity, variantKey });
     // The option the customer picked (for example "Organic, 5 kg") is kept with the product name so the store sees it.
     const variant = String(variantLabel || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     if (variant) q.quote.productName = `${q.quote.productName} (${variant})`.slice(0, 200);
@@ -173,7 +236,7 @@ async function createRequest({ storeId, customer, productId, start, end, quantit
     // at confirmation, because pending requests hold nothing.
     const cap = await checkCapacity(pool, {
         storeId, productId: q.quote.productId, startMs: q.window.s, endMs: q.window.e,
-        bufferMinutes: q.rc.bufferMinutes, qty: q.qty });
+        bufferMinutes: q.rc.bufferMinutes, qty: q.qty, variantKey });
     if (!cap.ok) throw new RentalError(cap.reason === 'NO_UNITS' ? 'This product is not available for rent right now' : 'Not available for these dates', 409, 'UNAVAILABLE');
 
     const x = q.quote;
@@ -183,16 +246,24 @@ async function createRequest({ storeId, customer, productId, start, end, quantit
            (booking_no, store_id, product_id, product_name, quantity, customer_id, customer_name, customer_phone,
             requested_start, requested_end, buffer_minutes, rates_snapshot, breakdown,
             rental_amount, deposit_amount, advance_amount, late_fee_per_day, grace_hours,
-            status, expires_at, customer_note)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'pending',$19,$20)
+            status, expires_at, customer_note, variant_key)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'pending',$19,$20,$21)
          RETURNING *`,
         [newBookingNo(), storeId, x.productId, x.productName, x.quantity,
          customer.customerId || null, customer.name || null, customer.phone || null,
-         x.start, x.end, x.bufferMinutes, JSON.stringify(q.rc.rates), JSON.stringify({ parts: x.parts, text: x.breakdownText, hours: x.hours }),
+         x.start, x.end, x.bufferMinutes, JSON.stringify(q.rc.rates), JSON.stringify({ parts: x.parts, text: x.breakdownText, hours: x.hours, gstPercent: x.gstPercent, gstAmount: x.gstAmount }),
          x.rentalAmount, x.depositAmount, x.advanceAmount, x.lateFeePerDay, x.graceHours,
-         expires.toISOString(), note ? String(note).slice(0, 500) : null]);
-    await addEvent(pool, ins.rows[0].id, null, 'pending', 'customer', customer.customerId, 'Request sent');
-    return ins.rows[0];
+         expires.toISOString(), note ? String(note).slice(0, 500) : null, cap.pool || '']);
+    await addEvent(pool, ins.rows[0].id, null, 'pending', 'customer', customer.customerId, 'Booking placed');
+    if (!autoConfirm) return ins.rows[0];
+    // Free units mean an instant booking: no store approval step. If someone took the last unit a moment ago, nothing is kept.
+    try {
+        return await confirm({ storeId, rentalId: ins.rows[0].id, actor: 'system' });
+    } catch (e) {
+        await pool.query("DELETE FROM rental.events WHERE rental_id=$1", [ins.rows[0].id]);
+        await pool.query("DELETE FROM rental.bookings WHERE id=$1 AND status='pending'", [ins.rows[0].id]);
+        throw e;
+    }
 }
 
 // ── tenant actions ─────────────────────────────────────────────────────────
@@ -225,7 +296,7 @@ async function confirm({ storeId, rentalId, actor }) {
         if (b.status !== 'pending') throw new RentalError(`Cannot confirm a rental that is ${b.status}`, 409, 'BAD_STATE');
 
         const startMs = new Date(b.requested_start).getTime(), endMs = new Date(b.requested_end).getTime();
-        const cap = await checkCapacity(db, { storeId, productId: b.product_id, startMs, endMs, bufferMinutes: b.buffer_minutes, qty: b.quantity, excludeId: b.id });
+        const cap = await checkCapacity(db, { storeId, productId: b.product_id, startMs, endMs, bufferMinutes: b.buffer_minutes, qty: b.quantity, excludeId: b.id, variantKey: b.variant_key || '', exact: true });
         if (!cap.ok) throw new RentalError('Not enough units free for these dates', 409, 'UNAVAILABLE');
 
         const blockEnd = new Date(endMs + b.buffer_minutes * 60000);
@@ -280,7 +351,7 @@ async function linkOrder({ storeId, rentalId, customerId, orderId }) {
 }
 
 // ── ledger ─────────────────────────────────────────────────────────────────
-const LEDGER_KINDS = ['advance', 'deposit', 'balance', 'late_fee', 'refund', 'deduction', 'adjustment'];
+const LEDGER_KINDS = ['advance', 'rent', 'deposit', 'balance', 'late_fee', 'refund', 'deduction', 'adjustment'];
 
 async function markLedgerReceived({ storeId, rentalId, ledgerId, method, reference, actor }) {
     const r = await pool.query(
@@ -347,7 +418,14 @@ async function adminMeta({ storeId }) {
     const products = [];
     for (const c of cats) for (const p of (c.products || [])) {
         const rc = rentalConfigOf(p);
-        if (rc.canRent) products.push({ id: String(p.id), name: p.name || String(p.id), mode: rc.mode });
+        if (rc.canRent) {
+            const options = [];
+            for (const v of (p.variations || [])) for (const sz of (v.sizes || [])) {
+                const size = sz.label || `${sz.size || ''}${sz.unit ? ' ' + sz.unit : ''}`.trim();
+                options.push({ key: `${v.id}:${sz.id}`, label: [v.name, size].filter(Boolean).join(', ') });
+            }
+            products.push({ id: String(p.id), name: p.name || String(p.id), mode: rc.mode, options });
+        }
     }
     return { isRental, enabled: isRental && settingsOf(store).enabled, products };
 }
@@ -358,7 +436,7 @@ async function listUnits({ storeId, productId = null }) {
         `SELECT * FROM rental.units WHERE store_id=$1 AND ($2::text IS NULL OR product_id=$2::text) ORDER BY product_id, id`, [storeId, productId]);
     return r.rows;
 }
-async function addUnits({ storeId, productId, count = 1, label = null, serialNo = null, note = null }) {
+async function addUnits({ storeId, productId, count = 1, label = null, serialNo = null, note = null, variantKey = '' }) {
     const n = Math.floor(Number(count) || 1);
     if (n < 1 || n > 500) throw new RentalError('Invalid number of units', 400, 'BAD_COUNT');
     if (serialNo && n > 1) throw new RentalError('A serial number belongs to one unit', 400, 'BAD_SERIAL');
@@ -368,8 +446,8 @@ async function addUnits({ storeId, productId, count = 1, label = null, serialNo 
     for (let i = 0; i < n; i++) {
         try {
             const r = await pool.query(
-                'INSERT INTO rental.units (store_id, product_id, label, serial_no, note) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-                [storeId, String(productId), label, serialNo, note]);
+                'INSERT INTO rental.units (store_id, product_id, label, serial_no, note, variant_key) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+                [storeId, String(productId), label, serialNo, note, String(variantKey || '').slice(0, 120)]);
             out.push(r.rows[0]);
         } catch (e) {
             if (e.code === '23505') throw new RentalError('That serial number already exists for this product', 409, 'DUP_SERIAL');
@@ -387,6 +465,6 @@ async function setUnitActive({ storeId, unitId, active }) {
 module.exports = {
     adminMeta, withTx, addEvent,
     RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
-    buildQuote, checkCapacity, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
+    buildQuote, checkCapacity, nextAvailable, resolvePool, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
     markLedgerReceived, addLedgerEntry, getRental, listForStore, listForCustomer, listUnits, addUnits, setUnitActive,
 };
