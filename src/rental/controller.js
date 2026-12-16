@@ -131,3 +131,22 @@ exports.availability = async (req, res) => {
     try { res.json({ success: true, data: await stock.publicAvailability(storeId(req)) }); }
     catch (e) { fail(res, e); }
 };
+
+// ── availability calendar, repair blocks ───────────────────────────────────
+const slots = require('./slots');
+exports.publicSlots = async (req, res) => {
+    try { const q = req.query || {}; res.json({ success: true, data: await slots.publicSlots({ storeId: storeId(req), productId: q.productId, variantKey: q.variantKey || '', quantity: q.quantity, from: q.from, days: q.days }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminCalendar = async (req, res) => {
+    try { const q = req.query || {}; res.json({ success: true, data: await slots.adminCalendar({ storeId: storeId(req), productId: q.productId, from: q.from, days: q.days }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminBlockAdd = async (req, res) => {
+    try { const b = req.body || {}; res.json({ success: true, data: await slots.addBlock({ storeId: storeId(req), productId: b.productId, variantKey: b.variantKey || '', quantity: b.quantity, start: b.start, end: b.end, reason: b.reason, actor: actorOf(req) }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminBlockRemove = async (req, res) => {
+    try { res.json({ success: true, data: await slots.removeBlock({ storeId: storeId(req), blockId: req.params.blockId }) }); }
+    catch (e) { fail(res, e); }
+};

@@ -5,7 +5,8 @@ const ctl = require('../rental/controller');
 const { customerAuth } = require('../middleware/customerAuth');
 
 router.post('/quote', ctl.quote); // public: price and availability are not secret, so guests see them too
-router.get('/availability', ctl.availability); // public: which options are low or out (count only when low)
+router.get('/availability', ctl.availability);
+router.get('/slots', ctl.publicSlots); // public: only which dates are taken, never who booked // public: which options are low or out (count only when low)
 router.post('/', customerAuth, ctl.create);
 router.get('/mine', customerAuth, ctl.mine);
 router.get('/mine/:rentalId', customerAuth, ctl.mineOne);

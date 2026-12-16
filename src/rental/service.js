@@ -171,6 +171,13 @@ async function resolvePool(db, storeId, productId, variantKey = '', exact = fals
     return { key: '', units: await count('') };
 }
 
+// The blocks table is created on first use, so a booking never fails just because a migration was not run yet.
+let blocksReady = null;
+function ensureBlocksTable() {
+    if (!blocksReady) blocksReady = pool.query(require('../migrations/20261218_rental_blocks').SQL).catch((e) => { blocksReady = null; throw e; });
+    return blocksReady;
+}
+
 async function checkCapacity(db, { storeId, productId, startMs, endMs, bufferMinutes, qty, excludeId = null, variantKey = '', exact = false }) {
     const pool_ = await resolvePool(db, storeId, productId, variantKey, exact);
     const units = pool_.units;
@@ -184,6 +191,15 @@ async function checkCapacity(db, { storeId, productId, startMs, endMs, bufferMin
             AND ($6::uuid IS NULL OR id <> $6::uuid)`,
         [storeId, String(productId), BLOCKING, startMs, blockEnd, excludeId, pool_.key]);
     const existing = r.rows.map(x => ({ quantity: x.quantity, block_start: Number(x.bs), block_end: Number(x.be) }));
+    // Units taken out for repair or servicing count like bookings.
+    await ensureBlocksTable();
+    const rb = await db.query(
+        `SELECT quantity, EXTRACT(EPOCH FROM block_start)*1000 AS bs, EXTRACT(EPOCH FROM block_end)*1000 AS be
+           FROM rental.blocks
+          WHERE store_id=$1 AND product_id=$2 AND variant_key=$3 AND cancelled_at IS NULL
+            AND block_start < to_timestamp($5/1000.0) AND block_end > to_timestamp($4/1000.0)`,
+        [storeId, String(productId), pool_.key, startMs, blockEnd]);
+    for (const x of rb.rows) existing.push({ quantity: x.quantity, block_start: Number(x.bs), block_end: Number(x.be) });
     const peak = peakUse(existing, startMs, blockEnd, qty);
     return { ok: peak <= units, units, peak, pool: pool_.key };
 }
@@ -194,9 +210,13 @@ async function nextAvailable(db, { storeId, productId, startMs, endMs, bufferMin
     if (pool_.units < 1) return null;
     const len = endMs - startMs;
     const r = await db.query(
-        `SELECT DISTINCT EXTRACT(EPOCH FROM block_end)*1000 AS be FROM rental.bookings
-          WHERE store_id=$1 AND product_id=$2 AND variant_key=$3 AND status = ANY($4) AND block_end > to_timestamp($5/1000.0)
-          ORDER BY be LIMIT 30`, [storeId, String(productId), pool_.key, BLOCKING, startMs]);
+        `SELECT be FROM (
+            SELECT EXTRACT(EPOCH FROM block_end)*1000 AS be FROM rental.bookings
+             WHERE store_id=$1 AND product_id=$2 AND variant_key=$3 AND status = ANY($4) AND block_end > to_timestamp($5/1000.0)
+            UNION
+            SELECT EXTRACT(EPOCH FROM block_end)*1000 FROM rental.blocks
+             WHERE store_id=$1 AND product_id=$2 AND variant_key=$3 AND cancelled_at IS NULL AND block_end > to_timestamp($5/1000.0)
+          ) t ORDER BY be LIMIT 40`, [storeId, String(productId), pool_.key, BLOCKING, startMs]);
     for (const row of r.rows) {
         const s0 = Math.ceil(Number(row.be) / 60000) * 60000;
         const c = await checkCapacity(db, { storeId, productId, startMs: s0, endMs: s0 + len, bufferMinutes, qty, variantKey: pool_.key, exact: true });
@@ -463,8 +483,8 @@ async function setUnitActive({ storeId, unitId, active }) {
 }
 
 module.exports = {
-    adminMeta, withTx, addEvent,
-    RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
+    loadStore, adminMeta, withTx, addEvent,
+    ensureBlocksTable, lockProduct, RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
     buildQuote, checkCapacity, nextAvailable, resolvePool, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
     markLedgerReceived, addLedgerEntry, getRental, listForStore, listForCustomer, listUnits, addUnits, setUnitActive,
 };
