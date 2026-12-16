@@ -139,7 +139,7 @@ exports.publicSlots = async (req, res) => {
     catch (e) { fail(res, e); }
 };
 exports.adminCalendar = async (req, res) => {
-    try { const q = req.query || {}; res.json({ success: true, data: await slots.adminCalendar({ storeId: storeId(req), productId: q.productId, from: q.from, days: q.days }) }); }
+    try { const q = req.query || {}; res.json({ success: true, data: await slots.adminCalendar({ storeId: storeId(req), productId: q.productId, from: q.from, days: q.days, page: q.page, pageSize: q.pageSize, q: q.q }) }); }
     catch (e) { fail(res, e); }
 };
 exports.adminBlockAdd = async (req, res) => {
@@ -148,5 +148,10 @@ exports.adminBlockAdd = async (req, res) => {
 };
 exports.adminBlockRemove = async (req, res) => {
     try { res.json({ success: true, data: await slots.removeBlock({ storeId: storeId(req), blockId: req.params.blockId }) }); }
+    catch (e) { fail(res, e); }
+};
+
+exports.custRefundDetails = async (req, res) => {
+    try { res.json({ success: true, data: await svc.saveRefundDetails({ storeId: storeId(req), rentalId: req.params.rentalId, customerId: req.customer.customerId, details: req.body || {} }) }); }
     catch (e) { fail(res, e); }
 };

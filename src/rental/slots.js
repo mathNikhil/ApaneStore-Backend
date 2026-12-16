@@ -64,32 +64,49 @@ async function publicSlots({ storeId, productId, variantKey = '', quantity = 1, 
              from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
 }
 
-// Tenant: one product, every option (variant/size) with its units, bookings (with buffer) and repair blocks.
-async function adminCalendar({ storeId, productId, from, days }) {
+// Tenant: the booking calendar. One product, or every rentable product (productId empty), one row per variant/size,
+// paged so a store with thousands of options stays fast.
+async function adminCalendar({ storeId, productId, from, days, page, pageSize, q }) {
     const store = await svc.loadStore(pool, storeId);
-    const product = svc.findProduct(store.config, productId);
-    if (!product) throw new svc.RentalError('Product not found', 404, 'NO_PRODUCT');
     const fromMs = from && Number.isFinite(ms(from)) ? ms(from) : Date.now() - DAY;
-    const nDays = clampDays(days, 45, 120), toMs = fromMs + nDays * DAY;
-    const options = [];
-    for (const v of (product.variations || [])) for (const sz of (v.sizes || [])) {
-        const size = sz.label || `${sz.size || ''}${sz.unit ? ' ' + sz.unit : ''}`.trim();
-        options.push({ key: `${v.id}:${sz.id}`, label: [v.name, size].filter(Boolean).join(', ') });
+    const nDays = clampDays(days, 28, 120), toMs = fromMs + nDays * DAY;
+    const size = Math.min(100, Math.max(5, Math.floor(Number(pageSize)) || 20));
+    const needle = String(q || '').trim().toLowerCase();
+    const cats = (store.config && store.config.products && store.config.products.categories) || [];
+    const all = [];
+    for (const c of cats) for (const product of (c.products || [])) {
+        if (productId && String(product.id) !== String(productId)) continue;
+        if (!svc.rentalConfigOf(product).canRent) continue;
+        const pname = product.name || '';
+        const opts = [];
+        for (const v of (product.variations || [])) for (const sz of (v.sizes || [])) {
+            const size = sz.label || `${sz.size || ''}${sz.unit ? ' ' + sz.unit : ''}`.trim();
+            opts.push({ key: `${v.id}:${sz.id}`, label: [v.name, size].filter(Boolean).join(', ') });
+        }
+        if (!opts.length) opts.push({ key: '', label: '' });
+        for (const o of opts) {
+            if (needle && !(pname + ' ' + o.label).toLowerCase().includes(needle)) continue;
+            all.push({ productId: String(product.id), productName: pname, key: o.key, label: o.label });
+        }
     }
-    if (!options.length) options.push({ key: '', label: product.name || 'Product' });
+    if (productId && !all.length && !needle && !cats.some(c => (c.products || []).some(p => String(p.id) === String(productId)))) throw new svc.RentalError('Product not found', 404, 'NO_PRODUCT');
+    const total = all.length, pages = Math.max(1, Math.ceil(total / size));
+    const pg = Math.min(pages, Math.max(1, Math.floor(Number(page)) || 1));
+    const slice = all.slice((pg - 1) * size, pg * size);
     const rows = [], cache = new Map();
-    for (const o of options) {
-        const p = await svc.resolvePool(pool, storeId, productId, o.key);
-        let ev = cache.get(p.key);
-        if (!ev) { ev = await eventsFor(pool, storeId, productId, p.key, fromMs, toMs); cache.set(p.key, ev); }
+    for (const o of slice) {
+        const p = await svc.resolvePool(pool, storeId, o.productId, o.key);
+        const ck = o.productId + '|' + p.key;
+        let ev = cache.get(ck);
+        if (!ev) { ev = await eventsFor(pool, storeId, o.productId, p.key, fromMs, toMs); cache.set(ck, ev); }
         rows.push({
-            key: o.key, label: o.label, pool: p.key, units: p.units, sharedPool: p.key !== o.key,
+            productId: o.productId, productName: o.productName, key: o.key, label: o.label, pool: p.key, units: p.units, sharedPool: p.key !== o.key,
             bookings: ev.bookings.map(x => ({ id: x.id, no: x.booking_no, customer: x.customer_name, qty: x.quantity, status: x.status,
                 start: x.requested_start, end: x.requested_end, blockEnd: x.block_end })),
             repairs: ev.blocks.map(x => ({ id: x.id, qty: x.quantity, start: x.block_start, end: x.block_end, reason: x.reason })),
         });
     }
-    return { productId: String(productId), name: product.name || '', from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), days: nDays, rows };
+    return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), days: nDays, page: pg, pageSize: size, total, pages, rows };
 }
 
 // Tenant: take quantity units of an option out of the pool for a window. Refused when confirmed rentals already use them.

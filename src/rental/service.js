@@ -421,12 +421,66 @@ async function listForStore({ storeId, status = null, limit = 100, offset = 0 })
     return r.rows.map(withOverdue);
 }
 
+let refundColReady = null;
+// The column comes from a migration; this makes sure a forgotten migration never breaks refunds.
+function ensureRefundColumn() {
+    if (!refundColReady) refundColReady = pool.query('ALTER TABLE rental.bookings ADD COLUMN IF NOT EXISTS refund_details JSONB').catch((e) => { refundColReady = null; throw e; });
+    return refundColReady;
+}
+const maskTail = (s, keep = 4) => { s = String(s || ''); return s.length <= keep ? s : '•'.repeat(Math.min(8, s.length - keep)) + s.slice(-keep); };
+const maskUpi = (u) => { const [a, b] = String(u || '').split('@'); return b ? (a.slice(0, 2) + '•••@' + b) : maskTail(u); };
+// What the customer may see of their own transfer details after saving: enough to recognise them, not the full numbers.
+function publicRefundDetails(d) {
+    if (!d || typeof d !== 'object') return null;
+    return d.method === 'upi'
+        ? { method: 'upi', upi: maskUpi(d.upiId), submitted_at: d.submitted_at }
+        : { method: 'bank', bankName: d.bankName, holder: d.accountHolder, account: maskTail(d.accountNumber), ifsc: d.ifsc, submitted_at: d.submitted_at };
+}
+
+async function saveRefundDetails({ storeId, rentalId, customerId, details = {} }) {
+    await ensureRefundColumn();
+    const method = details.method === 'bank' ? 'bank' : details.method === 'upi' ? 'upi' : '';
+    let clean;
+    if (method === 'upi') {
+        const upiId = String(details.upiId || '').trim().toLowerCase();
+        if (!/^[a-z0-9._-]{2,64}@[a-z0-9]{2,30}$/.test(upiId)) throw new RentalError('Enter a valid UPI ID, like name@bank', 400, 'BAD_UPI');
+        clean = { method, upiId };
+    } else if (method === 'bank') {
+        const accountHolder = String(details.accountHolder || '').trim().replace(/\s+/g, ' ');
+        const bankName = String(details.bankName || '').trim().replace(/\s+/g, ' ');
+        const accountNumber = String(details.accountNumber || '').replace(/\s+/g, '');
+        const ifsc = String(details.ifsc || '').trim().toUpperCase();
+        if (accountHolder.length < 2 || accountHolder.length > 80) throw new RentalError('Enter the account holder name', 400, 'BAD_HOLDER');
+        if (bankName.length < 2 || bankName.length > 80) throw new RentalError('Enter the bank name', 400, 'BAD_BANK');
+        if (!/^[0-9]{6,20}$/.test(accountNumber)) throw new RentalError('Enter a valid account number (digits only)', 400, 'BAD_ACCOUNT');
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new RentalError('Enter a valid IFSC code, like HDFC0001234', 400, 'BAD_IFSC');
+        clean = { method, accountHolder, bankName, accountNumber, ifsc };
+    } else throw new RentalError('Choose UPI or bank transfer', 400, 'BAD_METHOD');
+    clean.submitted_at = new Date().toISOString();
+    return withTx(async (db) => {
+        const r = await db.query('SELECT id, status FROM rental.bookings WHERE id=$1 AND store_id=$2 AND customer_id=$3::uuid FOR UPDATE', [rentalId, storeId, customerId]);
+        if (!r.rows.length) throw new RentalError('Rental not found', 404, 'NOT_FOUND');
+        if (r.rows[0].status !== 'refund_initiated') throw new RentalError('Your refund is not waiting for transfer details', 409, 'BAD_STATE');
+        await db.query('UPDATE rental.bookings SET refund_details=$3::jsonb, updated_at=NOW() WHERE id=$1 AND store_id=$2', [rentalId, storeId, JSON.stringify(clean)]);
+        await addEvent(db, rentalId, 'refund_initiated', 'refund_initiated', 'customer', null, `Customer shared ${method === 'upi' ? 'UPI' : 'bank'} details for the refund`);
+        return { saved: true, details: publicRefundDetails(clean) };
+    });
+}
+
 async function listForCustomer({ storeId, customerId }) {
     await expireStale(pool, storeId);
     await life().runTimers(storeId);
     const r = await pool.query(
         'SELECT * FROM rental.bookings WHERE store_id=$1 AND customer_id=$2 ORDER BY created_at DESC LIMIT 100', [storeId, customerId]);
-    return r.rows.map(withOverdue);
+    const rows = r.rows.map(withOverdue);
+    // Rentals in the refund stage carry their money lines so the customer sees the full breakup.
+    const ids = rows.filter(x => ['refund_initiated', 'refund_paid', 'closed'].includes(x.status)).map(x => x.id);
+    let lines = {};
+    if (ids.length) {
+        const l = await pool.query(`SELECT rental_id, kind, status, amount, note FROM rental.ledger WHERE rental_id = ANY($1::uuid[]) ORDER BY id`, [ids]);
+        for (const x of l.rows) (lines[x.rental_id] = lines[x.rental_id] || []).push(x);
+    }
+    return rows.map(x => { const { refund_details, ...rest } = x; return { ...rest, ledger: lines[x.id] || undefined, refund_details: publicRefundDetails(refund_details) }; });
 }
 
 
@@ -483,7 +537,7 @@ async function setUnitActive({ storeId, unitId, active }) {
 }
 
 module.exports = {
-    loadStore, adminMeta, withTx, addEvent,
+    saveRefundDetails, ensureRefundColumn, loadStore, adminMeta, withTx, addEvent,
     ensureBlocksTable, lockProduct, RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
     buildQuote, checkCapacity, nextAvailable, resolvePool, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
     markLedgerReceived, addLedgerEntry, getRental, listForStore, listForCustomer, listUnits, addUnits, setUnitActive,
