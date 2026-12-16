@@ -41,4 +41,15 @@ describe('rental pricing: cheapest combination', () => {
   test('no floating point drift', () => {
     expect(p.cheapestCombination(3, { hour: 0.1 }).total).toBe(0.3);
   });
+  test('rounding note explains why a short booking is billed as a week or a month', () => {
+    const r = { day: 2800, week: 11700, month: 30400 };
+    const five = p.cheapestCombination(104, r);
+    expect(five.parts).toEqual([{ unit: 'week', count: 1, rate: 11700, amount: 11700 }]);
+    expect(p.roundingNote(104, r, five)).toMatch(/4 days 8 hours.*1 week.*5 days × ₹2800 \(₹14000\)/);
+    const sixteen = p.cheapestCombination(392, r);
+    expect(sixteen.parts[0].unit).toBe('month');
+    expect(p.roundingNote(392, r, sixteen)).toMatch(/1 month.*2 weeks.*3 days/);
+    expect(p.roundingNote(168, r, p.cheapestCombination(168, r))).toBe('');
+    expect(p.roundingNote(48, r, p.cheapestCombination(48, r))).toBe('');
+  });
 });

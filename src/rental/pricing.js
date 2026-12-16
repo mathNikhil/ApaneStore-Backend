@@ -54,4 +54,19 @@ function describe(parts) {
     return parts.map(p => `${p.count} ${p.unit}${p.count > 1 ? 's' : ''} × ₹${p.rate}`).join(' + ');
 }
 
-module.exports = { UNIT_HOURS, money, cleanRates, hoursFor, cheapestCombination, describe };
+// Why a short booking can be billed as a longer unit (e.g. 5 days billed as 1 week because the week rate is lower).
+// Returns '' when the booking is not rounded up, so nothing extra is shown.
+function roundingNote(hours, rates, combo) {
+    if (!combo || !combo.parts || !combo.parts.length) return '';
+    const covered = combo.parts.reduce((s, p) => s + p.count * UNIT_HOURS[p.unit], 0);
+    if (covered <= hours) return '';
+    const top = combo.parts[0].unit; // largest unit used
+    const r = cleanRates(rates); delete r[top];
+    const alt = cheapestCombination(hours, r);
+    if (!alt || !(alt.total > combo.total)) return '';
+    const d = Math.floor(hours / 24), h = hours % 24;
+    const dur = [d ? `${d} day${d > 1 ? 's' : ''}` : '', h ? `${h} hour${h > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ');
+    return `Your booking is ${dur}. It is billed as ${describe(combo.parts)} because that costs less than ${describe(alt.parts)} (₹${alt.total}).`;
+}
+
+module.exports = { UNIT_HOURS, money, cleanRates, hoursFor, cheapestCombination, describe, roundingNote };

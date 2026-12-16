@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const pool = require('../config/database');
 const { rentalEnabled } = require('../config/storeTypes');
-const { money, hoursFor, cheapestCombination, describe, cleanRates } = require('./pricing');
+const { money, hoursFor, cheapestCombination, describe, cleanRates, roundingNote } = require('./pricing');
 
 class RentalError extends Error {
     constructor(message, status = 400, code = 'RENTAL_ERROR') { super(message); this.status = status; this.code = code; }
@@ -143,7 +143,7 @@ async function buildQuote(db, { storeId, productId, start, end, quantity = 1, va
             productId: String(product.id), productName: product.name || product.title || '',
             start: new Date(w.s).toISOString(), end: new Date(w.e).toISOString(),
             hours: w.hours, quantity: qty,
-            parts: combo.parts, breakdownText: describe(combo.parts),
+            parts: combo.parts, breakdownText: describe(combo.parts), pricingNote: roundingNote(w.hours, rc.rates, combo),
             rentalAmount, gstPercent, gstAmount, rentTotal: money(rentalAmount + gstAmount), depositAmount: deposit, depositRule: dep.rule, advanceAmount: advance,
             totalDueAtBooking: deposit,
             lateFeePerDay, graceHours: settings.graceHours,
