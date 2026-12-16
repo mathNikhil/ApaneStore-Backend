@@ -31,6 +31,9 @@ const syncInventory = async (storeId) => {
     if (storeResult.rows.length === 0) return;
     const config = storeResult.rows[0].config;
     const categories = config?.products?.categories || [];
+
+    // 1) Flatten the catalogue into rows in memory (no database calls here).
+    const rows = [];
     for (const category of categories) {
         for (const product of category.products || []) {
             for (const variation of product.variations || []) {
@@ -43,46 +46,82 @@ const syncInventory = async (storeId) => {
                 // If no sizes defined, create a default size
                 const sizes = variation.sizes?.length > 0 ? variation.sizes : [{ id: `${variation.id}_default`, size: '', unit: '' }];
                 for (const size of sizes) {
-                    const sizeLabel = size.size ? `${size.size} ${size.unit||''}`.trim() : 'Default';
                     const upStockN = parseInt(size.inStock, 10);
-                    const upStamp = Number.isFinite(upStockN) && Number(size.stockSetAt) > 0 ? Number(size.stockSetAt) : null;
-                    const upStock = Number.isFinite(upStockN) ? Math.max(0, upStockN) : 0;
-                    // Only update existing row if it has _default size_id (placeholder)
-                    const existing = await pool.query(
-                        'SELECT id, size_id FROM inventory WHERE store_id=$1 AND product_id=$2 AND variation_id=$3 AND size_id=$4 LIMIT 1',
-                        [storeId, String(product.id), String(variation.id), `${variation.id}_default`]
-                    );
-                    if (existing.rows.length > 0 && String(size.id) !== `${variation.id}_default`) {
-                        // Replace _default placeholder with real size_id
-                        await pool.query(`
-                            UPDATE inventory SET size_id=$1, size_label=$2, price=$3, image_url=$4,
-                                product_name=$5, variation_name=$6, category_name=$7, is_archived=FALSE, updated_at=NOW(),
-                                stock_quantity = CASE WHEN $10::bigint IS NOT NULL THEN $11 ELSE stock_quantity END,
-                                stock_import_at = COALESCE($10::bigint, stock_import_at)
-                            WHERE store_id=$8 AND id=$9
-                        `, [String(size.id), sizeLabel, parseFloat(size.price)||0, variantImage,
-                            product.name||'Unnamed', variation.name||'Default', category.name||'',
-                            storeId, existing.rows[0].id, upStamp, upStock]);
-                    } else {
-                        await pool.query(`
-                            INSERT INTO inventory (store_id, product_id, variation_id, size_id, product_name, variation_name, size_label, price, image_url, category_name, stock_quantity, stock_import_at)
-                            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-                            ON CONFLICT (store_id, product_id, variation_id, size_id)
-                            DO UPDATE SET product_name=EXCLUDED.product_name, variation_name=EXCLUDED.variation_name,
-                                size_label=EXCLUDED.size_label, price=EXCLUDED.price, image_url=EXCLUDED.image_url,
-                                category_name=EXCLUDED.category_name, is_archived=FALSE, updated_at=NOW(),
-                                -- stock from a Step 2 upload applies once per upload (stamp must be newer)
-                                stock_quantity = CASE WHEN $12::bigint IS NOT NULL AND (inventory.stock_import_at IS NULL OR inventory.stock_import_at < $12::bigint)
-                                                      THEN $11 ELSE inventory.stock_quantity END,
-                                stock_import_at = CASE WHEN $12::bigint IS NOT NULL AND (inventory.stock_import_at IS NULL OR inventory.stock_import_at < $12::bigint)
-                                                      THEN $12::bigint ELSE inventory.stock_import_at END
-                        `, [storeId, String(product.id), String(variation.id), String(size.id),
-                            product.name||'Unnamed', variation.name||'Default', sizeLabel,
-                            parseFloat(size.price)||0, variantImage, category.name||'', upStock, upStamp]);
-                    }
+                    rows.push({
+                        productId: String(product.id),
+                        variationId: String(variation.id),
+                        sizeId: String(size.id),
+                        productName: product.name || 'Unnamed',
+                        variationName: variation.name || 'Default',
+                        sizeLabel: size.size ? `${size.size} ${size.unit || ''}`.trim() : 'Default',
+                        price: parseFloat(size.price) || 0,
+                        image: variantImage,
+                        categoryName: category.name || '',
+                        stock: Number.isFinite(upStockN) ? Math.max(0, upStockN) : 0,
+                        stamp: Number.isFinite(upStockN) && Number(size.stockSetAt) > 0 ? Number(size.stockSetAt) : null,
+                    });
                 }
             }
         }
+    }
+    if (rows.length === 0) return;
+
+    // 2) One query: which "<variation>_default" placeholder rows exist for this store.
+    //    (Used to turn a placeholder into the first real size, exactly as before.)
+    const ph = await pool.query(
+        `SELECT id, product_id, variation_id FROM inventory
+         WHERE store_id=$1 AND size_id = variation_id || '_default'`, [storeId]);
+    const placeholders = new Map();
+    for (const r of ph.rows) {
+        const k = `${r.product_id}\u0001${r.variation_id}`;
+        if (!placeholders.has(k)) placeholders.set(k, r.id);
+    }
+
+    // 3) Placeholder rows are rare (only when a variant gained its first real size), so
+    //    these few are updated one by one; everything else goes in big batches.
+    const batch = new Map(); // dedupe by key: last write wins, like the old row-by-row loop
+    for (const r of rows) {
+        const k = `${r.productId}\u0001${r.variationId}`;
+        if (placeholders.has(k) && r.sizeId !== `${r.variationId}_default`) {
+            const rowId = placeholders.get(k);
+            placeholders.delete(k);
+            await pool.query(`
+                UPDATE inventory SET size_id=$1, size_label=$2, price=$3, image_url=$4,
+                    product_name=$5, variation_name=$6, category_name=$7, is_archived=FALSE, updated_at=NOW(),
+                    stock_quantity = CASE WHEN $10::bigint IS NOT NULL THEN $11 ELSE stock_quantity END,
+                    stock_import_at = COALESCE($10::bigint, stock_import_at)
+                WHERE store_id=$8 AND id=$9
+            `, [r.sizeId, r.sizeLabel, r.price, r.image, r.productName, r.variationName, r.categoryName,
+                storeId, rowId, r.stamp, r.stock]);
+        } else {
+            batch.set(`${k}\u0001${r.sizeId}`, r);
+        }
+    }
+
+    // 4) Upsert the rest, 1000 rows per statement.
+    const list = [...batch.values()];
+    const CHUNK = 1000;
+    for (let i = 0; i < list.length; i += CHUNK) {
+        const c = list.slice(i, i + CHUNK);
+        await pool.query(`
+            INSERT INTO inventory (store_id, product_id, variation_id, size_id, product_name, variation_name, size_label, price, image_url, category_name, stock_quantity, stock_import_at)
+            SELECT $1, t.product_id, t.variation_id, t.size_id, t.product_name, t.variation_name, t.size_label, t.price, t.image_url, t.category_name, t.stock_quantity, t.stock_import_at
+            FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::numeric[], $9::text[], $10::text[], $11::int[], $12::bigint[])
+                AS t(product_id, variation_id, size_id, product_name, variation_name, size_label, price, image_url, category_name, stock_quantity, stock_import_at)
+            ON CONFLICT (store_id, product_id, variation_id, size_id)
+            DO UPDATE SET product_name=EXCLUDED.product_name, variation_name=EXCLUDED.variation_name,
+                size_label=EXCLUDED.size_label, price=EXCLUDED.price, image_url=EXCLUDED.image_url,
+                category_name=EXCLUDED.category_name, is_archived=FALSE, updated_at=NOW(),
+                -- stock from a Step 2 upload applies once per upload (stamp must be newer)
+                stock_quantity = CASE WHEN EXCLUDED.stock_import_at IS NOT NULL AND (inventory.stock_import_at IS NULL OR inventory.stock_import_at < EXCLUDED.stock_import_at)
+                                      THEN EXCLUDED.stock_quantity ELSE inventory.stock_quantity END,
+                stock_import_at = CASE WHEN EXCLUDED.stock_import_at IS NOT NULL AND (inventory.stock_import_at IS NULL OR inventory.stock_import_at < EXCLUDED.stock_import_at)
+                                      THEN EXCLUDED.stock_import_at ELSE inventory.stock_import_at END
+        `, [storeId,
+            c.map(r => r.productId), c.map(r => r.variationId), c.map(r => r.sizeId),
+            c.map(r => r.productName), c.map(r => r.variationName), c.map(r => r.sizeLabel),
+            c.map(r => r.price), c.map(r => r.image), c.map(r => r.categoryName),
+            c.map(r => r.stock), c.map(r => r.stamp)]);
     }
 };
 
