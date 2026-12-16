@@ -192,12 +192,24 @@ class PublicStoreController {
                 return stockMap;
             });
 
+            // Per-product "low stock" numbers for the buy side (rental.thresholds). Never blocks the catalog.
+            let buyThresholds = {}, defaultBuyThreshold = 10;
+            try {
+                const th = await storeCache.wrap(`buythr:${store.id}`, CATALOG_TTL_MS, async () => ({
+                    map: await require('../rental/stock').buyThresholds(store.id),
+                    def: (await pool.query('SELECT low_stock_threshold FROM store_admin_credentials WHERE store_id = $1', [store.id])).rows[0]?.low_stock_threshold || 10,
+                }));
+                buyThresholds = th.map; defaultBuyThreshold = th.def;
+            } catch (e) { /* tables not migrated yet: fall back to the default */ }
+
             res.status(200).json({
                 success: true,
                 data: {
                     products:   config.products   || [],
                     categories: config.categories || [],
                     stockMap,
+                    buyThresholds,
+                    defaultBuyThreshold,
                 }
             });
         } catch (error) {

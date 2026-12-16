@@ -116,3 +116,18 @@ exports.adminInspect = wrap((req) => life.startInspection({ ...base(req), actor:
 exports.adminSettle = wrap((req) => life.settle({ ...base(req), actor: actorOf(req), damageAmount: body(req).damageAmount || 0, lateFeeAmount: body(req).lateFeeAmount == null || body(req).lateFeeAmount === '' ? null : body(req).lateFeeAmount, note: body(req).note }));
 exports.adminRefundPaid = wrap((req) => life.markRefundPaid({ ...base(req), actor: actorOf(req), method: body(req).method, reference: body(req).reference }));
 exports.adminClose = wrap((req) => life.close({ ...base(req), actor: actorOf(req) }));
+
+// ── stock (rent side) ──────────────────────────────────────────────────────
+const stock = require('./stock');
+exports.adminStock = async (req, res) => {
+    try { res.json({ success: true, data: await stock.stockTable({ storeId: storeId(req), q: req.query.q, filter: req.query.filter, page: req.query.page, limit: req.query.limit }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.adminSetThresholds = async (req, res) => {
+    try { const b = req.body || {}; res.json({ success: true, data: await stock.setThresholds({ storeId: storeId(req), productId: b.productId, buy: b.buy, rent: b.rent }) }); }
+    catch (e) { fail(res, e); }
+};
+exports.availability = async (req, res) => {
+    try { res.json({ success: true, data: await stock.publicAvailability(storeId(req)) }); }
+    catch (e) { fail(res, e); }
+};

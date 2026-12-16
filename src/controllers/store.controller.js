@@ -339,6 +339,13 @@ class StoreController {
                 logger.warn(`⚠️ Inventory sync failed for store ${id}: ${e.message}`);
             }
 
+            // Rental stock counts (rent_instock from the upload) and per-product low-stock numbers
+            try {
+                await require('../rental/stock').syncRentalUnits(id, result.rows[0].config);
+            } catch (e) {
+                logger.warn(`⚠️ Rental stock sync failed for store ${id}: ${e.message}`);
+            }
+
             // Sync staff members to service.staff_members for service stores
             if ((storeType || result.rows[0].store_type) === 'service' && bookingSettings?.staffMembers) {
                 try {
