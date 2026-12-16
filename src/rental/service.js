@@ -362,6 +362,9 @@ async function cancelPending({ storeId, rentalId, customerId }) {
 // Used by checkout: after the buy order of a mixed cart is created, link it. If the buy part fails,
 // the checkout cancels the pending rental with cancelPending.
 async function linkOrder({ storeId, rentalId, customerId, orderId }) {
+    // Only the customer's own order in this store can be linked.
+    const own = await pool.query('SELECT 1 FROM public.orders WHERE id::text=$1 AND store_id=$2 AND customer_id=$3', [String(orderId || ''), storeId, customerId]);
+    if (!own.rows.length) throw new RentalError('Order not found', 404, 'NOT_FOUND');
     const r = await pool.query(
         `UPDATE rental.bookings SET linked_order_id=$4, updated_at=NOW()
           WHERE id=$1 AND store_id=$2 AND customer_id=$3 AND linked_order_id IS NULL RETURNING *`,
@@ -410,6 +413,17 @@ async function getRental({ storeId, rentalId, customerId = null }) {
         pool.query('SELECT * FROM rental.events WHERE rental_id=$1 ORDER BY id', [rentalId]),
     ]);
     return { ...withOverdue(r.rows[0]), ledger: ledger.rows, events: events.rows };
+}
+
+// Rentals that were booked in the same checkout as a buy order (for printing the combined bill).
+async function listForOrder({ storeId, orderRef }) {
+    const o = await pool.query(
+        `SELECT id FROM public.orders WHERE store_id=$1 AND (id::text=$2 OR order_id=$2) LIMIT 1`, [storeId, String(orderRef || '')]);
+    if (!o.rows.length) return [];
+    const r = await pool.query(
+        `SELECT id, booking_no, product_name, quantity, status, requested_start, requested_end, rental_amount, deposit_amount, breakdown
+           FROM rental.bookings WHERE store_id=$1 AND linked_order_id=$2 ORDER BY created_at`, [storeId, o.rows[0].id]);
+    return r.rows;
 }
 
 async function listForStore({ storeId, status = null, limit = 100, offset = 0 }) {
@@ -539,6 +553,6 @@ async function setUnitActive({ storeId, unitId, active }) {
 module.exports = {
     saveRefundDetails, ensureRefundColumn, loadStore, adminMeta, withTx, addEvent,
     ensureBlocksTable, lockProduct, RentalError, BLOCKING, DEFAULTS, settingsOf, findProduct, rentalConfigOf, peakUse,
-    buildQuote, checkCapacity, nextAvailable, resolvePool, createRequest, confirm, decline, cancelPending, linkOrder, expireStale,
+    buildQuote, checkCapacity, nextAvailable, resolvePool, createRequest, confirm, decline, cancelPending, linkOrder, listForOrder, expireStale,
     markLedgerReceived, addLedgerEntry, getRental, listForStore, listForCustomer, listUnits, addUnits, setUnitActive,
 };

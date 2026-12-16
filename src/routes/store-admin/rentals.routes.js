@@ -11,6 +11,7 @@ router.use(requirePage({ read: ['orders', 'dashboard'], write: ['orders'], outle
 
 router.get('/', ctl.adminList);
 router.get('/meta', ctl.adminMeta);
+router.get('/by-order/:orderRef', ctl.adminByOrder);
 router.get('/stock', ctl.adminStock);
 router.put('/thresholds', ctl.adminSetThresholds);
 router.get('/calendar', ctl.adminCalendar);
