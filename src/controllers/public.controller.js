@@ -88,8 +88,10 @@ class PublicStoreController {
             // features, etc. — must stay intact because StorefrontApp reads them directly.
             const shellConfig = {
                 ...config,
+                // The product list lives in products.categories (and older stores in products.items).
+                // Both are served by /catalog, so they must not ride along in the shell.
                 products: config.products
-                    ? { ...config.products, items: undefined }
+                    ? { ...config.products, items: undefined, categories: undefined }
                     : undefined,
                 categories: undefined, // lazy-loaded via /catalog
             };
