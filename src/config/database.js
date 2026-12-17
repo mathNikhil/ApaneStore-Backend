@@ -26,6 +26,13 @@ const pool = new Pool({
     connectionTimeoutMillis: 5000,
 });
 
+// An idle pooled connection can be dropped by Postgres (restart, admin shutdown, network blip).
+// node-postgres then emits 'error' on the pool; with no listener Node kills the whole process.
+// Log it and let the pool open a fresh connection on the next query instead.
+pool.on('error', (err) => {
+    console.error('❌ Idle database client error (pool keeps running):', err.code || '', err.message);
+});
+
 // Cache invalidation: any write to stores / store_domain_config / inventory
 // clears the in-process storefront caches (utils/ttlCache.js) so owners see
 // their edits immediately. Queries run through a transaction client

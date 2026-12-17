@@ -1,6 +1,11 @@
 const pool = require('../config/database');
 const logger = require('../config/logger');
-const { storeCache } = require('../utils/ttlCache');
+const crypto = require('crypto');
+const zlib = require('zlib');
+const { promisify } = require('util');
+const gzipAsync = promisify(zlib.gzip);
+const gunzipAsync = promisify(zlib.gunzip);
+const { storeCache, catalogBodyCache } = require('../utils/ttlCache');
 const { getCapabilities } = require('../config/storeTypes');
 
 const STORE_TTL_MS = 30 * 1000;        // resolved store row (shell)
@@ -204,16 +209,40 @@ class PublicStoreController {
                 buyThresholds = th.map; defaultBuyThreshold = th.def;
             } catch (e) { /* tables not migrated yet: fall back to the default */ }
 
-            res.status(200).json({
-                success: true,
-                data: {
-                    products:   config.products   || [],
-                    categories: config.categories || [],
-                    stockMap,
-                    buyThresholds,
-                    defaultBuyThreshold,
-                }
+            // Build the finished response ONCE per store per 30s and share it. Before this, every
+            // request re-stringified and re-gzipped the whole catalogue (several MB), and 50 shoppers
+            // at once pushed the process past its memory limit.
+            const entry = await catalogBodyCache.wrap(`catalogbody:${store.id}`, CATALOG_TTL_MS, async () => {
+                const json = JSON.stringify({
+                    success: true,
+                    data: {
+                        products:   config.products   || [],
+                        categories: config.categories || [],
+                        stockMap,
+                        buyThresholds,
+                        defaultBuyThreshold,
+                    }
+                });
+                const raw = Buffer.from(json);
+                const gz = await gzipAsync(raw, { level: 5 });
+                const etag = 'W/"' + crypto.createHash('sha1').update(gz).digest('hex').slice(0, 20) + '"';
+                return { gz, etag };
             });
+
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('ETag', entry.etag);
+            res.setHeader('Vary', 'Accept-Encoding');
+            if (req.headers['if-none-match'] === entry.etag) return res.status(304).end();
+
+            if (/\bgzip\b/i.test(req.headers['accept-encoding'] || '')) {
+                res.setHeader('Content-Encoding', 'gzip');   // compression() leaves already-encoded bodies alone
+                res.setHeader('Content-Length', entry.gz.length);
+                return res.status(200).end(entry.gz);
+            }
+            // Rare client without gzip support
+            const plain = await gunzipAsync(entry.gz);
+            res.setHeader('Content-Length', plain.length);
+            return res.status(200).end(plain);
         } catch (error) {
             logger.error('❌ Public catalog fetch error:', error);
             res.status(500).json({
