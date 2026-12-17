@@ -2,6 +2,12 @@ const pool = require('../config/database');
 const logger = require('../config/logger');
 const { runRiskCheckAndSave } = require('../services/orderRisk.service');
 
+// Order numbers are ORD-<millisecond clock>, and orders.order_id has a unique index. Two orders landing in
+// the same millisecond used to get the same number, and the second one failed. This never hands out the
+// same number twice in this process (the format stays ORD- plus 13 digits, so nothing downstream changes).
+let lastOrderNo = 0;
+const nextOrderNo = () => { lastOrderNo = Math.max(Date.now(), lastOrderNo + 1); return `ORD-${lastOrderNo}`; };
+
 // ✅ The centerpiece of making the storefront real — until now, placing an
 // order only updated local browser state and never touched the database.
 // This is the actual save-to-database endpoint, called by the customer's
@@ -193,7 +199,7 @@ const CustomerOrderController = {
             const customerResult = await pool.query('SELECT name, phone, email FROM customers WHERE id = $1', [customerId]);
             const customer = customerResult.rows[0] || {};
 
-            const orderId = `ORD-${Date.now()}`;
+            const orderId = nextOrderNo();
 
             // If a coupon code was applied, atomically claim one use BEFORE inserting
             // the order. The /use endpoint uses UPDATE ... WHERE current_uses < max_uses
