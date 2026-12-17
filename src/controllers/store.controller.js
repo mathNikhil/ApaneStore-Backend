@@ -6,7 +6,7 @@ const { canSelectType } = require('../config/storeTypes');
 const { sanitizeRentalSettings } = require('../rental/settings');
 
 // Product-list layouts a store may choose. Anything else falls back to classic.
-const LISTING_LAYOUTS = ['classic', 'bento', 'quickorder', 'marketplace', 'split'];
+const LISTING_LAYOUTS = ['classic', 'bento', 'showcase', 'quickorder', 'marketplace', 'split'];
 
 class StoreController {
     // Create a new store
