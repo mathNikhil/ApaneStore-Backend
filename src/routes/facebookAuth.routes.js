@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/database');
 const jwt = require('jsonwebtoken');
+const trash = require('../services/trashService');
 require('dotenv').config();
 
 // Verify Facebook access token and login/register tenant
@@ -39,6 +40,12 @@ router.post('/facebook', async (req, res) => {
             }
         }
 
+        if (!tenant) tenant = await trash.findTrashedByContact({ email, facebookId });
+        if (tenant && tenant.deleted_at) {
+            tenant = await trash.reviveIfTrashed(tenant);
+            if (!tenant) return res.status(403).json({ success: false, error: 'This account is not available. Please contact hello@aapnaestore.com.', message: 'This account is not available. Please contact hello@aapnaestore.com.' });
+        }
+
         if (tenant) {
             if (!tenant.facebook_id) {
                 await pool.query('UPDATE tenants SET facebook_id=$1 WHERE id=$2', [facebookId, tenant.id]);
@@ -68,8 +75,13 @@ router.post('/facebook/link-phone', async (req, res) => {
         if (!facebookId || !phone) return res.status(400).json({ success: false, error: 'Missing fields' });
         const phoneClean = phone.replace(/\D/g, '');
         const existing = await pool.query('SELECT * FROM tenants WHERE phone=$1 LIMIT 1', [phoneClean]);
-        if (existing.rows.length > 0) {
-            const tenant = existing.rows[0];
+        let existingTenant = existing.rows[0] || await trash.findTrashedByContact({ phone: phoneClean, email, facebookId });
+        if (existingTenant && existingTenant.deleted_at) {
+            existingTenant = await trash.reviveIfTrashed(existingTenant);
+            if (!existingTenant) return res.status(403).json({ success: false, error: 'This account is not available. Please contact hello@aapnaestore.com.', message: 'This account is not available. Please contact hello@aapnaestore.com.' });
+        }
+        if (existingTenant) {
+            const tenant = existingTenant;
             await pool.query('UPDATE tenants SET facebook_id=$1 WHERE id=$2', [facebookId, tenant.id]);
             const token = jwt.sign(
                 { tenantId: tenant.id, email: tenant.email, role: 'tenant' },

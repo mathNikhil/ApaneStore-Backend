@@ -3,6 +3,7 @@ const router = express.Router();
 const { OAuth2Client } = require('google-auth-library');
 const pool = require('../config/database');
 const jwt = require('jsonwebtoken');
+const trash = require('../services/trashService');
 require('dotenv').config();
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -37,6 +38,14 @@ router.post('/google', async (req, res) => {
                 // Link google_id to existing tenant
                 await pool.query('UPDATE tenants SET google_id=$1 WHERE id=$2', [googleId, tenant.id]);
             }
+        }
+
+        // A tenant deleted from the Super Admin who signs in again is restored to Active
+        // (legal-hold ones stay blocked).
+        if (!tenant) tenant = await trash.findTrashedByContact({ email, googleId });
+        if (tenant && tenant.deleted_at) {
+            tenant = await trash.reviveIfTrashed(tenant);
+            if (!tenant) return res.status(403).json({ success: false, error: 'This account is not available. Please contact hello@aapnaestore.com.', message: 'This account is not available. Please contact hello@aapnaestore.com.' });
         }
 
         if (tenant) {
@@ -114,8 +123,14 @@ router.post('/google/link-phone', async (req, res) => {
             'SELECT * FROM tenants WHERE phone=$1 LIMIT 1', [phoneClean]
         );
 
-        if (existing.rows.length > 0) {
-            const tenant = existing.rows[0];
+        let existingTenant = existing.rows[0] || await trash.findTrashedByContact({ phone: phoneClean, email, googleId });
+        if (existingTenant && existingTenant.deleted_at) {
+            existingTenant = await trash.reviveIfTrashed(existingTenant);
+            if (!existingTenant) return res.status(403).json({ success: false, error: 'This account is not available. Please contact hello@aapnaestore.com.', message: 'This account is not available. Please contact hello@aapnaestore.com.' });
+        }
+
+        if (existingTenant) {
+            const tenant = existingTenant;
             // Link google_id (verified) and update email if needed
             await pool.query(
                 'UPDATE tenants SET google_id=$1, email=COALESCE(NULLIF(email,\'\'), $2) WHERE id=$3',

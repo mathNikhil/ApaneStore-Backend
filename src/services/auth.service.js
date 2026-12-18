@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const pool = require('../config/database');
 const logger = require('../config/logger');
+const trash = require('./trashService');
 require('dotenv').config();
 
 class AuthService {
@@ -79,17 +80,18 @@ class AuthService {
                 return { success: false, error: 'Tenant not found' };
             }
 
-            const tenant = result.rows[0];
+            let tenant = result.rows[0];
 
-            // Block soft-deleted tenants
-            if (tenant.deleted_at) {
-                return { success: false, error: 'This account has been deleted. Please contact support.' };
-            }
-
-            // Verify password
+            // Verify password first
             const isValid = await bcrypt.compare(password, tenant.password_hash);
             if (!isValid) {
                 return { success: false, error: 'Invalid credentials' };
+            }
+
+            // A deleted tenant who proves who they are is restored to Active (legal-hold stays blocked)
+            if (tenant.deleted_at) {
+                tenant = await trash.reviveIfTrashed(tenant);
+                if (!tenant) return { success: false, error: 'This account is not available. Please contact hello@aapnaestore.com.' };
             }
 
             // Update last login
@@ -144,20 +146,22 @@ class AuthService {
     static async loginOrRegisterByPhone(phone) {
         try {
             const existing = await pool.query(
-                `SELECT id, tenant_id, company_name, email, phone, business_type, subscription_tier, is_verified, deleted_at
-                 FROM tenants WHERE phone = $1`,
+                `SELECT * FROM tenants WHERE phone = $1`,
                 [phone]
             );
 
             let tenant;
             let isNewTenant = false;
 
-            if (existing.rows.length > 0) {
-                tenant = existing.rows[0];
-                // Block soft-deleted tenants from OTP login
-                if (tenant.deleted_at) {
-                    return { success: false, error: 'This account has been deleted. Please contact support.' };
-                }
+            let found = existing.rows[0] || await trash.findTrashedByContact({ phone });
+            if (found && found.deleted_at) {
+                // Phone OTP proves the person: restore to Active (legal-hold stays blocked)
+                found = await trash.reviveIfTrashed(found);
+                if (!found) return { success: false, error: 'This account is not available. Please contact hello@aapnaestore.com.' };
+            }
+
+            if (found) {
+                tenant = found;
                 if (!tenant.is_verified) {
                     await pool.query('UPDATE tenants SET is_verified = true WHERE id = $1', [tenant.id]);
                     tenant.is_verified = true;

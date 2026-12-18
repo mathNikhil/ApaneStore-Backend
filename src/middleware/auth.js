@@ -36,7 +36,7 @@ const authenticate = async (req, res, next) => {
         if (result.rows[0].deleted_at !== null) {
             return res.status(403).json({
                 success: false,
-                error: 'This account has been deleted. Please contact support.'
+                error: 'This account is not available. Please contact hello@aapnaestore.com.'
             });
         }
 

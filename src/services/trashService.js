@@ -242,4 +242,39 @@ async function listTrash() {
     return { tenants: tenants.rows, stores: stores.rows, trash_days: TRASH_DAYS };
 }
 
-module.exports = { TrashError, TRASH_DAYS, trashTenant, restoreTenant, trashStore, restoreStore, listTrash };
+
+// ── Login revives a deleted tenant ───────────────────────────────────────
+// A tenant who comes back and proves who they are (password / OTP / Google /
+// Facebook) is restored to Active automatically. Legal-hold tenants never are.
+// Returns the fresh tenant row, or null when the login must stay blocked.
+// Deleted at the owner's own request: no restore on login, they start fresh.
+const FRESH_START_REASONS = ['deleted_by_owner', 'requested_by_owner'];
+
+async function reviveIfTrashed(tenant) {
+    if (!tenant || !tenant.deleted_at) return tenant;
+    if (tenant.legal_hold || tenant.delete_type === 'legal' || tenant.purged_at) return null;
+    if (FRESH_START_REASONS.includes(tenant.delete_reason)) return null;
+    try {
+        await restoreTenant(tenant.id, 'self-login');
+    } catch (e) {
+        if (e instanceof TrashError) { logger.warn(`Login revive refused for tenant ${tenant.id}: ${e.message}`); return null; }
+        throw e;
+    }
+    const r = await pool.query('SELECT * FROM tenants WHERE id = $1', [tenant.id]);
+    return r.rows[0] || null;
+}
+
+// A cleaned-up tenant has its email/phone/google/facebook ids moved to orig_*,
+// so a normal lookup no longer finds it. This finds it again by those originals.
+async function findTrashedByContact({ email, phone, googleId, facebookId }) {
+    const r = await pool.query(
+        `SELECT * FROM tenants
+          WHERE deleted_at IS NOT NULL AND purged_at IS NULL AND legal_hold = false AND delete_type = 'cleanup' AND COALESCE(delete_reason, '') <> ALL ($5::text[])
+            AND ((orig_email IS NOT NULL AND orig_email = $1) OR (orig_phone IS NOT NULL AND orig_phone = $2)
+              OR (orig_google_id IS NOT NULL AND orig_google_id = $3) OR (orig_facebook_id IS NOT NULL AND orig_facebook_id = $4))
+          ORDER BY deleted_at DESC LIMIT 1`,
+        [email || null, phone || null, googleId || null, facebookId || null, FRESH_START_REASONS]);
+    return r.rows[0] || null;
+}
+
+module.exports = { reviveIfTrashed, findTrashedByContact, TrashError, TRASH_DAYS, trashTenant, restoreTenant, trashStore, restoreStore, listTrash };
