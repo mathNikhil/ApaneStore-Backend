@@ -2,6 +2,7 @@
 # Nightly database backup for AapnaEstore.
 #   dump -> check it opens -> encrypt -> keep newest 7 on the server -> upload to Google Drive
 #   -> confirm the upload -> only then delete older Drive copies (keep newest 7).
+#   then copy the uploads folder (images) to Drive/uploads; that copy never deletes anything.
 # Prints no passwords. Run by cron at 02:00 IST (20:30 UTC). Safe to run by hand too.
 set -euo pipefail
 umask 077
@@ -14,6 +15,7 @@ REMOTE="${REMOTE:-gdrive:aapnaestore-backups}"     # Drive folder (rclone create
 KEEP_LOCAL="${KEEP_LOCAL:-7}"
 KEEP_REMOTE="${KEEP_REMOTE:-7}"
 MIN_FREE_MB="${MIN_FREE_MB:-1024}"
+UPLOADS_DIR="${UPLOADS_DIR-/home/ubuntu/apps/ApaneStore-Backend/uploads}"   # set to empty to skip images
 
 mkdir -p "$BACKUP_DIR"
 LOG="$BACKUP_DIR/backup.log"
@@ -65,6 +67,14 @@ REMOTE_SIZE="$("$RCLONE" lsf --format s --files-only --include "$NAME" "$REMOTE"
 "$RCLONE" lsf --files-only --include '*.dump.gpg' "$REMOTE" | sort -r | tail -n +$((KEEP_REMOTE+1)) | while read -r old; do
   "$RCLONE" deletefile --drive-use-trash=false "$REMOTE/$old" && log "deleted old Drive copy $old"
 done
+
+# Images and files: copy new/changed ones to Drive. "copy" never deletes on Drive,
+# so an emptied uploads folder cannot wipe the Drive copy.
+if [ -n "$UPLOADS_DIR" ]; then
+  [ -d "$UPLOADS_DIR" ] || fail "uploads folder not found: $UPLOADS_DIR (database backup is fine)"
+  "$RCLONE" copy "$UPLOADS_DIR" "$REMOTE/uploads" --transfers 4 --retries 3 || fail "uploads copy to Google Drive failed (database backup is fine)"
+  log "uploads copied: $(find "$UPLOADS_DIR" -type f | wc -l) files on server"
+fi
 
 log "OK: backup uploaded ($NAME)"
 echo "OK $(date -u '+%Y-%m-%d %H:%M:%S UTC'): $NAME" > "$STATUS"

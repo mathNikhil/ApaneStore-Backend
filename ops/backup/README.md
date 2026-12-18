@@ -7,7 +7,9 @@ What it does, every night at 02:00 IST:
 4. Uploads it to Google Drive (account aapnaestore@gmail.com, folder `aapnaestore-backups`).
 5. Only after Drive shows the same file size, deletes older Drive copies (keeps newest 7).
 
-It does NOT back up uploaded images. Those are covered later by AWS disk snapshots.
+6. Copies the uploads folder (product photos, banners, logos) to Drive folder `aapnaestore-backups/uploads`. This copy only adds or updates files and never deletes, so an emptied folder cannot wipe the Drive copy.
+
+Not in the backup: the `.env` files (keep your own safe copy), the dev database, and server setup (nginx, SSL, cron).
 Never touches the dev database. No password is ever printed or logged.
 
 ## One-time setup (server unless it says Mac)
@@ -66,4 +68,4 @@ The store count should match your live count.
 2. Download the newest `.dump.gpg` from Google Drive (sign in as aapnaestore@gmail.com, folder `aapnaestore-backups`).
 3. Decrypt with your passphrase and restore into an empty `apnaestore` database as above (with `--no-owner`, then give the app's DB user access).
 4. Re-create the `.env` file from your own saved copy (it is NOT in the backup, by design).
-5. Images come back from the AWS snapshot (set that up before you have paying customers).
+5. Images: copy them back from Drive with `rclone copy gdrive:aapnaestore-backups/uploads /home/ubuntu/apps/ApaneStore-Backend/uploads`.
