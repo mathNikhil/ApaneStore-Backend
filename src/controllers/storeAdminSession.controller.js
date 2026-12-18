@@ -60,7 +60,7 @@ const StoreAdminSessionController = {
             // ────────────────────────────────────────────────────────
 
             const storeResult = await pool.query(
-                'SELECT id, store_name, status, created_at FROM stores WHERE subdomain = $1',
+                'SELECT id, store_name, status, created_at FROM stores WHERE subdomain = $1 AND deleted_at IS NULL',
                 [subdomain]
             );
             if (storeResult.rows.length === 0) {
@@ -217,7 +217,7 @@ const StoreAdminSessionController = {
 
             // Resolve store by subdomain
             const storeResult = await pool.query(
-                'SELECT id, store_id AS store_str_id, store_name FROM stores WHERE subdomain = $1',
+                'SELECT id, store_id AS store_str_id, store_name FROM stores WHERE subdomain = $1 AND deleted_at IS NULL',
                 [subdomain]
             );
             if (!storeResult.rows.length) {
@@ -297,7 +297,7 @@ const StoreAdminSessionController = {
 
             // Resolve store
             const storeResult = await pool.query(
-                'SELECT id, store_id AS uuid, store_name FROM stores WHERE subdomain = $1',
+                'SELECT id, store_id AS uuid, store_name FROM stores WHERE subdomain = $1 AND deleted_at IS NULL',
                 [subdomain]
             );
             if (!storeResult.rows.length) {
@@ -389,7 +389,7 @@ const StoreAdminSessionController = {
             }
 
             const storeResult = await pool.query(
-                'SELECT id, store_id AS store_str_id, store_name, staff_company_login FROM stores WHERE subdomain = $1',
+                'SELECT id, store_id AS store_str_id, store_name, staff_company_login FROM stores WHERE subdomain = $1 AND deleted_at IS NULL',
                 [String(subdomain)]
             );
             if (!storeResult.rows.length) {

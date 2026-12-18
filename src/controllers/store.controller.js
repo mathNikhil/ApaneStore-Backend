@@ -150,7 +150,7 @@ class StoreController {
 
             // 1. Check if store exists
             const checkResult = await pool.query(
-                'SELECT * FROM stores WHERE id = $1 AND tenant_id = $2',
+                'SELECT * FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
 
@@ -456,7 +456,7 @@ class StoreController {
                 `SELECT id, store_id, store_name, subdomain, status, config, last_builder_step, store_type, created_at, updated_at, published_at,
                         notification_gmail_email AS notify_email
                  FROM stores
-                 WHERE tenant_id = $1
+                 WHERE tenant_id = $1 AND deleted_at IS NULL
                  ORDER BY created_at DESC`,
                 [tenantId]
             );
@@ -484,7 +484,7 @@ class StoreController {
                 `SELECT id, tenant_id, store_id, store_name, subdomain, status, config, last_builder_step, store_type, created_at, updated_at, published_at,
                         notification_gmail_email AS notify_email
                  FROM stores
-                 WHERE id = $1 AND tenant_id = $2`,
+                 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
                 [id, tenantId]
             );
 
@@ -514,10 +514,16 @@ class StoreController {
             const { id } = req.params;
             const tenantId = req.tenantId;
 
-            const result = await pool.query(
-                'DELETE FROM stores WHERE id = $1 AND tenant_id = $2 RETURNING id',
+            // Moves the store to the Trash (restorable by the super admin for 7 days) instead of erasing it.
+            const own = await pool.query(
+                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
+            if (own.rows.length) {
+                await require('../services/trashService').trashStore(
+                    id, { type: 'cleanup', reason: 'deleted_by_owner', note: 'Store deleted by its owner' }, `tenant:${tenantId}`, 'store');
+            }
+            const result = { rows: own.rows };
 
             if (result.rows.length === 0) {
                 return res.status(404).json({

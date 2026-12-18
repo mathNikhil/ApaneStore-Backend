@@ -1,4 +1,5 @@
 const pool = require('../config/database');
+const trash = require('./trashService');
 const imageService = require('./imageService');
 const adminSettingsService = require('./adminSettingsService');
 
@@ -132,38 +133,14 @@ class StoreCleanupService {
      */
     async deleteStoreAndAssets(store) {
         try {
-            console.log(`🗑️ Deleting draft store: ${store.store_name} (${store.store_id})`);
-            
-            // ✅ 1. Delete all images from storage using imageService
-            const storageResult = await imageService.deleteStoreImages(
-                store.tenant_id,
-                store.store_id
-            );
-            
-            // ✅ 2. Also delete any orphaned images from the store_images table
-            // This handles images that might not be in the storage folder
-            try {
-                const imageDeleteResult = await pool.query(
-                    `DELETE FROM store_images WHERE store_id = $1 RETURNING id`,
-                    [store.id]
-                );
-                console.log(`✅ Deleted ${imageDeleteResult.rowCount} image records from database`);
-            } catch (imageError) {
-                console.warn('⚠️ No store_images table found or error deleting images:', imageError.message);
-            }
-            
-            // ✅ 3. Delete from database (cascade will handle related records)
-            await pool.query(
-                `DELETE FROM stores WHERE id = $1`,
-                [store.id]
-            );
-            
-            // ✅ 4. Log the deletion (optional - can be stored in a log table)
-            console.log(`✅ Deleted store: ${store.store_name} (${store.store_id})`);
-            
+            // Not a hard delete any more: the store goes to the Trash for 7 days (restorable from the
+            // super admin "Deleted" page). Its images and rows are removed later by the purge job.
+            console.log(`🗑️ Moving expired draft store to trash: ${store.store_name} (${store.store_id})`);
+            await trash.trashStore(store.id, { type: 'cleanup', reason: 'draft_expired', note: 'Draft store expired automatically' }, 'system', 'draft-expiry');
+            await pool.query(`UPDATE stores SET auto_deleted = true WHERE id = $1`, [store.id]);
             return {
                 success: true,
-                storage: storageResult || { filesDeleted: 0, sizeDeleted: 0 },
+                storage: { filesDeleted: 0, sizeDeleted: 0 },
                 storeName: store.store_name,
                 storeId: store.store_id
             };

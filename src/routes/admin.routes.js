@@ -7,6 +7,7 @@ const pool = require('../config/database');
 const AdminAuthController = require('../controllers/Admin/auth.controller');
 const AdminTenantController = require('../controllers/Admin/tenant.controller');
 const AdminStoreController = require('../controllers/Admin/store.controller');
+const AdminTrashController = require('../controllers/Admin/trash.controller');
 const AdminPanelController = require('../controllers/Admin/panel.controller');
 const AdminPricingController = require('../controllers/Admin/pricing.controller');
 const InvoiceController = require('../controllers/invoice.controller');
@@ -36,6 +37,9 @@ router.get('/tenants/:id', authenticateAdmin, AdminTenantController.getById);
 router.put('/tenants/:id/toggle', authenticateAdmin, AdminTenantController.toggleStatus);
 router.put('/tenants/:id/demo', authenticateAdmin, AdminTenantController.setDemo);
 router.delete('/tenants/:id', authenticateAdmin, AdminTenantController.delete);
+router.post('/tenants/:id/restore', authenticateAdmin, AdminTrashController.restoreTenant);
+router.get('/trash', authenticateAdmin, AdminTrashController.list);
+router.post('/stores/:id/restore', authenticateAdmin, AdminTrashController.restoreStore);
 
 // Store Management
 router.get('/stores', authenticateAdmin, AdminStoreController.getAll);

@@ -28,7 +28,7 @@ const storeAdminAuth = async (req, res, next) => {
 
         // Resolve storeId (may be varchar 'STORE_...' or integer string) → integer PK
         const storeRow = await pool.query(
-            `SELECT id FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`,
+            `SELECT id FROM stores WHERE (store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$')) AND deleted_at IS NULL LIMIT 1`,
             [String(storeId)]
         );
         if (!storeRow.rows.length) {

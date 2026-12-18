@@ -1,5 +1,6 @@
 const pool = require('../../config/database');
 const logger = require('../../config/logger');
+const trash = require('../../services/trashService');
 
 class AdminTenantController {
     // Get all tenants (excluding admin)
@@ -97,7 +98,7 @@ class AdminTenantController {
                     s.hosting_details
                  FROM stores s
                  LEFT JOIN store_permissions sp ON s.id = sp.store_id
-                 WHERE s.tenant_id = $1
+                 WHERE s.tenant_id = $1 AND s.deleted_at IS NULL
                  GROUP BY s.id
                  ORDER BY s.created_at DESC`,
                 [id]
@@ -202,46 +203,15 @@ class AdminTenantController {
 
     static async delete(req, res) {
         try {
-            const { id } = req.params;
-
-            // Check if tenant exists and is not already deleted
-            const checkResult = await pool.query(
-                `SELECT id, company_name FROM tenants
-                 WHERE id = $1
-                   AND (business_type IS NULL OR business_type != 'admin')
-                   AND deleted_at IS NULL`,
-                [id]
-            );
-
-            if (checkResult.rows.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    error: 'Tenant not found'
-                });
-            }
-
-            // Soft delete: mark as deleted and deactivate the tenant.
-            // Revenue records (store_subscriptions, cashfree_pending_orders) are NOT touched
-            // so GST/tax reporting remains intact.
-            await pool.query(
-                `UPDATE tenants
-                 SET deleted_at = NOW(), status = 'deleted', updated_at = NOW()
-                 WHERE id = $1`,
-                [id]
-            );
-
-            logger.info(`✅ Tenant ${id} (${checkResult.rows[0].company_name}) soft-deleted`);
-
-            res.status(200).json({
-                success: true,
-                message: 'Tenant deleted successfully'
-            });
+            const { type, reason, note } = req.body || {};
+            const out = await trash.trashTenant(req.params.id, { type, reason, note }, req.adminId ? String(req.adminId) : 'super-admin');
+            res.status(200).json({ success: true, message: 'Tenant moved to trash', data: out });
         } catch (error) {
+            if (error instanceof trash.TrashError) {
+                return res.status(error.status).json({ success: false, error: error.message });
+            }
             logger.error('❌ Delete tenant error:', error);
-            res.status(500).json({
-                success: false,
-                error: 'Failed to delete tenant'
-            });
+            res.status(500).json({ success: false, error: 'Failed to delete tenant' });
         }
     }
 }

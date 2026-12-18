@@ -1,5 +1,6 @@
 const pool = require('../../config/database');
 const logger = require('../../config/logger');
+const trash = require('../../services/trashService');
 
 class AdminStoreController {
     // Get all stores with tenant info
@@ -25,7 +26,7 @@ class AdminStoreController {
                  FROM stores s
                  JOIN tenants t ON s.tenant_id = t.id
                  LEFT JOIN store_permissions sp ON s.id = sp.store_id
-                 WHERE t.business_type IS NULL OR t.business_type != 'admin'
+                 WHERE (t.business_type IS NULL OR t.business_type != 'admin') AND s.deleted_at IS NULL
                  GROUP BY s.id, t.id
                  ORDER BY s.created_at DESC`
             );
@@ -72,7 +73,7 @@ class AdminStoreController {
                  FROM stores s
                  JOIN tenants t ON s.tenant_id = t.id
                  LEFT JOIN store_permissions sp ON s.id = sp.store_id
-                 WHERE s.id = $1
+                 WHERE s.id = $1 AND s.deleted_at IS NULL
                  GROUP BY s.id, t.id`,
                 [id]
             );
@@ -97,38 +98,18 @@ class AdminStoreController {
         }
     }
 
-    // Delete store
+    // Delete store -> moves it to the Trash (restorable); nothing is physically removed
     static async delete(req, res) {
         try {
-            const { id } = req.params;
-
-            const checkResult = await pool.query(
-                'SELECT id FROM stores WHERE id = $1',
-                [id]
-            );
-
-            if (checkResult.rows.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    error: 'Store not found'
-                });
-            }
-
-            // Delete store (cascade will delete products, orders)
-            await pool.query('DELETE FROM stores WHERE id = $1', [id]);
-
-            logger.info(`✅ Store ${id} deleted`);
-
-            res.status(200).json({
-                success: true,
-                message: 'Store deleted successfully'
-            });
+            const { type, reason, note } = req.body || {};
+            const out = await trash.trashStore(req.params.id, { type, reason, note }, req.adminId ? String(req.adminId) : 'super-admin');
+            res.status(200).json({ success: true, message: 'Store moved to trash', data: out });
         } catch (error) {
+            if (error instanceof trash.TrashError) {
+                return res.status(error.status).json({ success: false, error: error.message });
+            }
             logger.error('❌ Delete store error:', error);
-            res.status(500).json({
-                success: false,
-                error: 'Failed to delete store'
-            });
+            res.status(500).json({ success: false, error: 'Failed to delete store' });
         }
     }
 

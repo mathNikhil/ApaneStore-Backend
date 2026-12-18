@@ -17,7 +17,7 @@ const PublishFlowController = {
             const tenantId = req.tenantId;
 
             const storeCheck = await pool.query(
-                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2',
+                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
             if (storeCheck.rows.length === 0) {
@@ -128,7 +128,7 @@ const PublishFlowController = {
             const tenantId = req.tenantId;
 
             const storeCheck = await pool.query(
-                'SELECT id, status, subdomain FROM stores WHERE id = $1 AND tenant_id = $2',
+                'SELECT id, status, subdomain FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
             if (storeCheck.rows.length === 0) {
@@ -175,7 +175,7 @@ const PublishFlowController = {
             }
 
             const storeCheck = await pool.query(
-                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2',
+                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
             if (storeCheck.rows.length === 0) {
@@ -213,7 +213,7 @@ const PublishFlowController = {
             const tenantId = req.tenantId;
 
             const storeCheck = await pool.query(
-                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2',
+                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
             if (storeCheck.rows.length === 0) {
@@ -307,7 +307,7 @@ const PublishFlowController = {
             }
 
             const storeCheck = await pool.query(
-                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2',
+                'SELECT id FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
                 [id, tenantId]
             );
             if (storeCheck.rows.length === 0) {
@@ -489,7 +489,7 @@ PublishFlowController.unpublish = async (req, res) => {
         const tenantId = req.tenantId;
 
         const storeCheck = await pool.query(
-            'SELECT id, status FROM stores WHERE id = $1 AND tenant_id = $2',
+            'SELECT id, status FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
             [id, tenantId]
         );
         if (storeCheck.rows.length === 0) return res.status(404).json({ success: false, error: 'Store not found' });
@@ -510,7 +510,7 @@ PublishFlowController.republish = async (req, res) => {
         const tenantId = req.tenantId;
 
         const storeCheck = await pool.query(
-            'SELECT id, status FROM stores WHERE id = $1 AND tenant_id = $2',
+            'SELECT id, status FROM stores WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL',
             [id, tenantId]
         );
         if (storeCheck.rows.length === 0) return res.status(404).json({ success: false, error: 'Store not found' });
