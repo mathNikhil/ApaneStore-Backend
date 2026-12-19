@@ -68,13 +68,15 @@ const IMAGE_REQUIREMENTS = {
         processing: { width: 120, height: 120, fit: 'cover', quality: 55 }
     },
     PAGE_IMAGE: {
-        // Pictures on store profile pages (About Us etc.).
-        display: { hint: 'Any ratio • Max 3MB • JPG/PNG/WebP' },
+        // Pictures on store profile pages (About, Returns, Shipping, Privacy, Terms, FAQ).
+        // Deliberately identical to HERO (Step 2 banner): same size cap, same formats,
+        // fit:'inside' so nothing is cropped. The store builder also shrinks to 500KB first.
+        display: { hint: 'Any ratio • Max 3MB • JPG/PNG' },
         validation: {
             maxSize: 3 * 1024 * 1024,
             allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
         },
-        processing: { width: 1400, height: 1400, fit: 'inside' }
+        processing: { width: 2400, height: 2400, fit: 'inside' }
     }
 };
 

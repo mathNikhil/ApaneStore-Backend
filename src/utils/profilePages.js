@@ -40,11 +40,18 @@ const pageBySlug = (slug) => PROFILE_PAGES.find(pg => pg.slug === slug) || null;
 
 // Plain text of a page (unescaped), for descriptions and the crawler view.
 function pageParts(page, profile) {
+    const parts = pagePartsBase(page, profile);
+    const imgs = pageImages(page.id, (profile || {}).pages);
+    if (imgs.length) parts.images = imgs;
+    return parts;
+}
+
+function pagePartsBase(page, profile) {
     const p = profile || {};
     const pages = p.pages || {};
     const addr = (a, c, s, z) => `${a || ''}${c ? ', ' + c : ''}${s ? ', ' + s : ''}${z ? ' - ' + z : ''}`;
     switch (page.id) {
-        case 'about': return { paragraphs: [aboutText(p)].filter(Boolean), images: (pages.aboutImages || []).filter(u => /^https:\/\//i.test(String(u))).slice(0, 4) };
+        case 'about': return { paragraphs: [aboutText(p)].filter(Boolean) };
         case 'contact': {
             const lines = [];
             if (has(p.officeNumber)) lines.push(`Phone: ${p.officeNumber}`);
@@ -72,6 +79,13 @@ function pageParts(page, profile) {
     }
 }
 
+// Pictures on a page (https only, max 4). About keeps aboutImages; others use pages.pageImages[id].
+function pageImages(id, pages) {
+    const p = pages || {};
+    const raw = id === 'about' ? p.aboutImages : (p.pageImages && p.pageImages[id]);
+    return Array.isArray(raw) ? raw.filter(u => /^https:\/\//i.test(String(u))).slice(0, 4) : [];
+}
+
 const firstText = (parts) => {
     if (parts.paragraphs && parts.paragraphs.length) return parts.paragraphs.join(' ');
     if (parts.lines && parts.lines.length) return parts.lines.join('. ');
@@ -79,4 +93,4 @@ const firstText = (parts) => {
     return '';
 };
 
-module.exports = { PROFILE_PAGES, availablePages, pageBySlug, pageHasContent, pageParts, firstText };
+module.exports = { pageImages, PROFILE_PAGES, availablePages, pageBySlug, pageHasContent, pageParts, firstText };
