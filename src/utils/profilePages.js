@@ -41,7 +41,7 @@ const pageBySlug = (slug) => PROFILE_PAGES.find(pg => pg.slug === slug) || null;
 // Plain text of a page (unescaped), for descriptions and the crawler view.
 function pageParts(page, profile) {
     const parts = pagePartsBase(page, profile);
-    const imgs = pageImages(page.id, (profile || {}).pages);
+    const imgs = pageImages(page.id, profile);
     if (imgs.length) parts.images = imgs;
     return parts;
 }
@@ -79,11 +79,33 @@ function pagePartsBase(page, profile) {
     }
 }
 
-// Pictures on a page (https only, max 4). About keeps aboutImages; others use pages.pageImages[id].
-function pageImages(id, pages) {
-    const p = pages || {};
-    const raw = id === 'about' ? p.aboutImages : (p.pageImages && p.pageImages[id]);
-    return Array.isArray(raw) ? raw.filter(u => /^https:\/\//i.test(String(u))).slice(0, 4) : [];
+// Pictures on a page: one per paragraph (profile.pages.sections[id]), https only, max 12.
+// About Us also still reads the older aboutImages list when no sections were saved.
+const SECTION_TEXT = {
+    about: (p) => aboutText(p),
+    returns: (p) => (has(p.returnPolicy) ? p.returnPolicy.trim() : ''),
+    shipping: (p) => (has(p.shippingInfo) ? p.shippingInfo.trim() : ''),
+    privacy: (p) => (has((p.pages || {}).privacy) ? p.pages.privacy.trim() : ''),
+    terms: (p) => (has((p.pages || {}).terms) ? p.pages.terms.trim() : ''),
+};
+const splitParagraphs = (t) => String(t || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+const joinText = (list) => list.map(s => String((s && s.t) || '').trim()).filter(Boolean).join('\n\n');
+function pageImages(id, profile) {
+    const p = profile || {};
+    const pages = p.pages || {};
+    let urls = [];
+    if (id === 'faq') {
+        urls = (Array.isArray(pages.faq) ? pages.faq : []).map(f => f && f.image);
+    } else if (SECTION_TEXT[id]) {
+        const text = SECTION_TEXT[id](p);
+        const saved = pages.sections && pages.sections[id];
+        if (Array.isArray(saved) && saved.length && joinText(saved) === splitParagraphs(text).join('\n\n')) {
+            urls = saved.map(s => s && s.image);
+        } else if (id === 'about') {
+            urls = Array.isArray(pages.aboutImages) ? pages.aboutImages : [];
+        }
+    }
+    return urls.filter(u => typeof u === 'string' && /^https:\/\//i.test(u)).slice(0, 12);
 }
 
 const firstText = (parts) => {
