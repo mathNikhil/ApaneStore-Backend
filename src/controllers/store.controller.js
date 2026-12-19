@@ -27,6 +27,7 @@ class StoreController {
                 enableProductSearch,
                 categoryImageShape,
                 categoryImageSize,
+                showCategories,
                 listingLayout,
                 autoSlideProductImages,
                 addToCartLabel,
@@ -70,7 +71,7 @@ class StoreController {
 
             const config = {
                 brand: { storeName, tagline, logoUrl, bannerUrl, brandColors, fonts, baseFontSize },
-                products: { categories, banner: productBanner, enableImageZoom, enableProductSearch, categoryImageShape, categoryImageSize, listingLayout: LISTING_LAYOUTS.includes(listingLayout) ? listingLayout : 'classic', autoSlideProductImages, addToCartLabel },
+                products: { categories, banner: productBanner, enableImageZoom, enableProductSearch, categoryImageShape, categoryImageSize, showCategories: showCategories !== false, listingLayout: LISTING_LAYOUTS.includes(listingLayout) ? listingLayout : 'classic', autoSlideProductImages, addToCartLabel },
                 cart: cartSettings,
                 payment: paymentSettings,
                 address: addressSettings,
@@ -129,6 +130,7 @@ class StoreController {
                 enableProductSearch,
                 categoryImageShape,
                 categoryImageSize,
+                showCategories,
                 listingLayout,
                 autoSlideProductImages,
                 addToCartLabel,
@@ -273,6 +275,7 @@ class StoreController {
                     categoryImageShape: categoryImageShape !== undefined ? categoryImageShape : existingProducts.categoryImageShape,
                     addToCartLabel: addToCartLabel !== undefined ? addToCartLabel : existingProducts.addToCartLabel,
                     categoryImageSize: categoryImageSize !== undefined ? categoryImageSize : existingProducts.categoryImageSize,
+                    showCategories: showCategories !== undefined ? showCategories !== false : existingProducts.showCategories,
                     listingLayout: listingLayout !== undefined ? (LISTING_LAYOUTS.includes(listingLayout) ? listingLayout : (existingProducts.listingLayout || 'classic')) : existingProducts.listingLayout,
                     autoSlideProductImages: autoSlideProductImages !== undefined ? autoSlideProductImages : existingProducts.autoSlideProductImages,
                 },
