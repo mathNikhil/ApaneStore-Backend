@@ -386,4 +386,102 @@ async function getAnalytics(req, res) {
     }
 }
 
-module.exports = { getAnalytics, canSeeReports, resolveRange };
+// ───────────────────────── repeat customers (the list behind the dashboard card) ─────────────────────────
+// Same definition as the "Repeat customers" number: ordered (or booked) inside the chosen period AND had
+// ordered (or booked) before the period started. Lifetime figures are shown so the owner can see who is loyal.
+async function getRepeatCustomers(req, res) {
+    if (!canSeeReports(req.storeAdmin)) {
+        return res.status(403).json({ success: false, error: 'You do not have access to Reports.' });
+    }
+    const client = await pool.connect();
+    try {
+        const sid = String(req.params.storeId);
+        const st = await client.query(
+            `SELECT id, store_type FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`, [sid]);
+        if (!st.rows.length) return res.status(404).json({ success: false, error: 'Store not found' });
+        const storeId = st.rows[0].id;
+        const isService = st.rows[0].store_type === 'service';
+        const today = (await client.query(`SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS d`)).rows[0].d;
+        const range = resolveRange(req.query, today);
+        if (range.error) return res.status(400).json({ success: false, error: range.error });
+        const branch = req.storeAdmin.branch_id || null;
+        const params = branch ? [storeId, range.from, range.to, branch] : [storeId, range.from, range.to];
+
+        await client.query('BEGIN READ ONLY');
+        await client.query('SET LOCAL statement_timeout = 8000');
+        let rows;
+        if (isService) {
+            const r = await client.query(`
+              WITH per AS (
+                SELECT coalesce(o.customer_id::text, o.customer_phone) AS k,
+                       max(o.customer_name) AS name, max(o.customer_phone) AS phone,
+                       count(*)::int AS in_period
+                FROM service.bookings b JOIN orders o ON o.id = b.order_id
+                WHERE b.store_id = $1 AND b.booking_date >= $2::date AND b.booking_date <= $3::date
+                  AND b.status <> 'cancelled' ${branch ? 'AND o.branch_id = $4' : ''}
+                  AND coalesce(o.customer_id::text, o.customer_phone) IS NOT NULL
+                GROUP BY 1)
+              SELECT per.k, per.name, per.phone, per.in_period,
+                     l.before_period, l.lifetime, l.spent, l.first_at, l.last_at
+              FROM per, LATERAL (
+                SELECT count(*) FILTER (WHERE e.booking_date < $2::date)::int AS before_period,
+                       count(*)::int AS lifetime,
+                       coalesce(sum(e.computed_price) FILTER (WHERE e.status = 'completed'),0) AS spent,
+                       min(e.booking_date) AS first_at, max(e.booking_date) AS last_at
+                FROM service.bookings e JOIN orders eo ON eo.id = e.order_id
+                WHERE e.store_id = $1 AND e.status <> 'cancelled'
+                  AND coalesce(eo.customer_id::text, eo.customer_phone) = per.k
+                  ${branch ? 'AND eo.branch_id = $4' : ''}) l
+              WHERE l.before_period > 0
+              ORDER BY l.lifetime DESC, l.spent DESC LIMIT 200`, params);
+            rows = r.rows;
+        } else {
+            const r = await client.query(`
+              WITH ${baseCte(branch)},
+              per AS (
+                SELECT coalesce(customer_id::text, customer_phone) AS k,
+                       max(customer_name) AS name, max(customer_phone) AS phone, count(*)::int AS in_period
+                FROM inr WHERE NOT st = ANY(${LOST}) AND coalesce(customer_id::text, customer_phone) IS NOT NULL
+                GROUP BY 1)
+              SELECT per.k, per.name, per.phone, per.in_period,
+                     l.before_period, l.lifetime, l.spent, l.first_at, l.last_at
+              FROM per, LATERAL (
+                SELECT count(*) FILTER (WHERE (e.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Asia/Kolkata' < $2::date)::int AS before_period,
+                       count(*)::int AS lifetime,
+                       coalesce(sum(e.total_amount) FILTER (WHERE lower(coalesce(e.status,'pending')) = ANY(${COMPLETED})),0) AS spent,
+                       min(e.created_at) AS first_at, max(e.created_at) AS last_at
+                FROM orders e
+                WHERE e.store_id = $1 AND lower(coalesce(e.status,'pending')) <> ALL(${LOST})
+                  AND coalesce(e.customer_id::text, e.customer_phone) = per.k
+                  ${branch ? 'AND e.branch_id = $4' : ''}) l
+              WHERE l.before_period > 0
+              ORDER BY l.lifetime DESC, l.spent DESC LIMIT 200`, params);
+            rows = r.rows;
+        }
+        await client.query('COMMIT');
+
+        return res.json({
+            success: true,
+            data: {
+                kind: isService ? 'service' : 'product',
+                range: { key: range.range, from: range.from, to: range.to },
+                customers: rows.map((r) => ({
+                    name: r.name || 'Customer', phone: r.phone || null,
+                    in_period: r.in_period, before_period: r.before_period, lifetime: r.lifetime,
+                    spent: num(r.spent),
+                    first_at: r.first_at ? new Date(r.first_at).toISOString() : null,
+                    last_at: r.last_at ? new Date(r.last_at).toISOString() : null,
+                })),
+                truncated: rows.length >= 200,
+            },
+        });
+    } catch (err) {
+        try { await client.query('ROLLBACK'); } catch (e) { /* ignore */ }
+        logger.error('❌ Repeat customers error:', err);
+        return res.status(500).json({ success: false, error: 'Could not load repeat customers' });
+    } finally {
+        client.release();
+    }
+}
+
+module.exports = { getAnalytics, getRepeatCustomers, canSeeReports, resolveRange };
