@@ -628,6 +628,8 @@ app.use('/api/store/:storeId/rentals', require('./routes/rental.routes'));
 app.use('/api/store/:storeId/reviews', require('./routes/review.routes'));
 app.use('/api/store/:storeId/customers/me', customerProfileRoutes);
 app.use('/api/store/:storeId', require('./routes/customerSocialAuth.routes'));
+// Store's own visitor analytics (storefront sends page loads here; no login)
+app.use('/api/public/analytics', require('./routes/visitorAnalytics.public.routes'));
 app.use('/api/public', publicRoutes);
 app.use('/api/tracking', trackingRoutes);
 
@@ -637,6 +639,7 @@ app.use('/api/tracking', trackingRoutes);
 const scheduleCleanupJob = require('./jobs/storeCleanupJob');
 require('./jobs/trackingJob'); // ✅ was never actually required anywhere before — cron.schedule() runs as a side effect of this require
 require('./jobs/subscriptionExpiryJob');
+require('./jobs/visitorAnalyticsJob'); // creates the visitor tables if missing + nightly rollup and 90-day cleanup
 require('./jobs/trialExpiryJob');
 require('./jobs/dns.poller.job'); // ✅ Auto-verifies custom domain DNS every 5 min
 
