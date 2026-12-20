@@ -1,9 +1,9 @@
-// Nightly (03:30 India time): write yesterday's totals into visitor_daily, then delete detailed rows older than 90 days.
+// Nightly (03:30 India time): write yesterday's totals into visitor_daily, then delete detailed rows older than 365 days.
 const cron = require('node-cron');
 const pool = require('../config/database');
 const { ensureTables } = require('../utils/visitorTables');
 
-const RETENTION_DAYS = 90;
+const RETENTION_DAYS = 365;
 
 async function rollupDay(db, day) {
   await db.query(

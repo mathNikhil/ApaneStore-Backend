@@ -20,7 +20,7 @@ const PAGES = new Set(['home', 'category', 'product', 'cart', 'checkout', 'order
 const EVENTS = new Set(['add_to_cart', 'checkout']);
 const SID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const HOST_RE = /^[a-z0-9.-]{1,255}$/i;
-const RETENTION_DAYS = 90;
+const RETENTION_DAYS = 365;
 const LOST = `ARRAY['cancelled','rejected','returned','no_show']`;
 
 // ── daily salt, memory only ─────────────────────────────────────────────
@@ -134,9 +134,14 @@ async function getVisitorReport(req, res) {
     const storeId = st.rows[0].id;
 
     const rq = String(req.query.range || '30d');
-    if (!['today', '7d', '30d', '90d'].includes(rq)) return res.status(400).json({ success: false, error: 'Choose today, 7, 30 or 90 days.' });
+    if (!['today', '7d', '30d', '90d', '365d'].includes(rq)) return res.status(400).json({ success: false, error: 'Choose today, 7, 30, 90 or 365 days.' });
     const today = (await client.query(`SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS d`)).rows[0].d;
-    const range = resolveRange({ range: rq }, today);
+    let q = { range: rq };
+    if (rq === '365d') {   // full year: today and the 364 days before it
+      const t = Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10));
+      q = { range: 'custom', from: new Date(t - 364 * 86400000).toISOString().slice(0, 10), to: today };
+    }
+    const range = resolveRange(q, today);
     if (range.error) return res.status(400).json({ success: false, error: range.error });
 
     const ck = `${storeId}|${range.from}|${range.to}`;
