@@ -30,7 +30,7 @@ class PublicStoreController {
     static async _resolveStoreUncached(subdomain) {
         // 1. Try subdomain match first (fast path)
         let result = await pool.query(
-            `SELECT id, store_id, store_name, subdomain, status, config, store_type
+            `SELECT id, store_id, store_name, subdomain, status, config, store_type, clarity_project_id
              FROM stores
              WHERE subdomain = $1 AND status = 'published'`,
             [subdomain]
@@ -42,7 +42,7 @@ class PublicStoreController {
         const cleanDomain = subdomain.replace(/^www\./, '').toLowerCase().trim();
 
         result = await pool.query(
-            `SELECT s.id, s.store_id, s.store_name, s.subdomain, s.status, s.config, s.store_type
+            `SELECT s.id, s.store_id, s.store_name, s.subdomain, s.status, s.config, s.store_type, s.clarity_project_id
              FROM stores s
              JOIN store_domain_config sdc ON sdc.store_id = s.id
              WHERE (
@@ -111,6 +111,7 @@ class PublicStoreController {
                     status:     store.status,
                     store_type: store.store_type,
                     capabilities: getCapabilities(store.store_type),
+                    clarity_project_id: store.clarity_project_id || null,
                     config:     shellConfig,
                     catalogUrl: `/api/public/store/${store.subdomain}/catalog`,
                 }
