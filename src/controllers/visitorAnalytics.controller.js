@@ -15,12 +15,31 @@ const { parseUA } = require('../utils/uaParse');
 const { classifySource } = require('../utils/trafficSource');
 const { ensureTables } = require('../utils/visitorTables');
 const { resolveRange } = require('./store-admin/analytics.controller');
+const { normalizeType, getCapabilities } = require('../config/storeTypes');
 
 const PAGES = new Set(['home', 'category', 'product', 'cart', 'checkout', 'orders', 'profile', 'info', 'other']);
-const EVENTS = new Set(['add_to_cart', 'checkout']);
+const EVENTS = new Set(['add_to_cart', 'checkout', 'slot', 'rent_add', 'rent_send']);
 const SID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const HOST_RE = /^[a-z0-9.-]{1,255}$/i;
 const RETENTION_DAYS = 365;
+// How far a visitor got, per kind of store. A visitor's "stage" is the furthest step they reached.
+const JOURNEYS = {
+  product: {
+    noun: 'product',
+    steps: ['Browsed the store', 'Opened a product', 'Added to cart', 'Reached checkout'],
+    stage: `CASE WHEN event = 'checkout' OR page_key = 'checkout' THEN 4 WHEN event = 'add_to_cart' THEN 3 WHEN page_key = 'product' THEN 2 ELSE 1 END`,
+  },
+  service: {
+    noun: 'service',
+    steps: ['Browsed the store', 'Opened a service', 'Added to booking', 'Chose a time slot', 'Reached checkout'],
+    stage: `CASE WHEN event = 'checkout' OR page_key = 'checkout' THEN 5 WHEN event = 'slot' THEN 4 WHEN event = 'add_to_cart' THEN 3 WHEN page_key = 'product' THEN 2 ELSE 1 END`,
+  },
+  rental: {
+    noun: 'item',
+    steps: ['Browsed the store', 'Opened an item', 'Added to cart or rental cart', 'Reached checkout or sent a rental request'],
+    stage: `CASE WHEN event IN ('checkout','rent_send') OR page_key = 'checkout' THEN 4 WHEN event IN ('add_to_cart','rent_add') THEN 3 WHEN page_key = 'product' THEN 2 ELSE 1 END`,
+  },
+};
 const LOST = `ARRAY['cancelled','rejected','returned','no_show']`;
 
 // ── daily salt, memory only ─────────────────────────────────────────────
@@ -129,9 +148,12 @@ async function getVisitorReport(req, res) {
     client = await pool.connect();
     const sid = String(req.params.storeId);
     const st = await client.query(
-      `SELECT id, subdomain FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`, [sid]);
+      `SELECT id, subdomain, store_type FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`, [sid]);
     if (!st.rows.length) return res.status(404).json({ success: false, error: 'Store not found' });
     const storeId = st.rows[0].id;
+    const type = normalizeType(st.rows[0].store_type);
+    const caps = getCapabilities(type);
+    const journey = JOURNEYS[type];
 
     const rq = String(req.query.range || '30d');
     if (!['today', '7d', '30d', '90d', '365d'].includes(rq)) return res.status(400).json({ success: false, error: 'Choose today, 7, 30, 90 or 365 days.' });
@@ -202,19 +224,43 @@ async function getVisitorReport(req, res) {
       .map((r) => ({ productId: r.product_id, name: r.pname || `Product ${r.product_id}`, ...shape(r) }))
       .sort((a, b) => b.views - a.views).slice(0, 15);
 
-    const f = (await client.query(
-      `SELECT count(DISTINCT sid)::int AS sessions,
-              count(DISTINCT sid) FILTER (WHERE page_key='product')::int AS product,
-              count(DISTINCT sid) FILTER (WHERE event='add_to_cart')::int AS cart,
-              count(DISTINCT sid) FILTER (WHERE event='checkout')::int AS checkout
-         FROM visitor_events WHERE ${WINDOW} AND sid IS NOT NULL AND kind IN ('page','event')`, p)).rows[0];
-    const orders = (await client.query(
-      `SELECT count(*)::int AS n FROM orders o
-        WHERE o.store_id = $1
-          AND o.created_at >= ($2::date - interval '2 days') AND o.created_at < ($3::date + interval '3 days')
-          AND ((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Asia/Kolkata') >= $2::date
-          AND ((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Asia/Kolkata') < ($3::date + 1)
-          AND NOT lower(coalesce(o.status,'pending')) = ANY(${LOST})`, p)).rows[0].n;
+    const stageRows = (await client.query(
+      `SELECT stage, count(*)::int AS n FROM (
+          SELECT sid, max(${journey.stage}) AS stage FROM visitor_events
+           WHERE ${WINDOW} AND sid IS NOT NULL AND kind IN ('page','event') GROUP BY sid) x
+        GROUP BY stage`, p)).rows;
+    const atStage = (k) => (stageRows.find((r) => r.stage === k) || { n: 0 }).n;
+    const stageTotal = stageRows.reduce((a, r) => a + r.n, 0);
+    const steps = journey.steps.map((label, i) => {
+      const k = i + 1;
+      const reached = stageRows.filter((r) => r.stage >= k).reduce((a, r) => a + r.n, 0);
+      return { label, reached, stoppedHere: atStage(k), isLast: k === journey.steps.length };
+    });
+
+    const outcomes = [];
+    if (caps.buy || caps.booking) {
+      const o = (await client.query(
+        `SELECT count(*)::int AS n FROM orders o
+          WHERE o.store_id = $1
+            AND o.created_at >= ($2::date - interval '2 days') AND o.created_at < ($3::date + interval '3 days')
+            AND ((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Asia/Kolkata') >= $2::date
+            AND ((o.created_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Asia/Kolkata') < ($3::date + 1)
+            AND NOT lower(coalesce(o.status,'pending')) = ANY(${LOST})`, p)).rows[0].n;
+      outcomes.push({ label: caps.booking ? 'Bookings made' : 'Orders placed', count: o });
+    }
+    if (caps.rent) {
+      const has = (await client.query(`SELECT to_regclass('rental.bookings') IS NOT NULL AS ok`)).rows[0].ok;
+      let n = 0;
+      if (has) {
+        n = (await client.query(
+          `SELECT count(*)::int AS n FROM rental.bookings b
+            WHERE b.store_id = $1
+              AND ((b.created_at AT TIME ZONE 'Asia/Kolkata')::date) >= $2::date
+              AND ((b.created_at AT TIME ZONE 'Asia/Kolkata')::date) <= $3::date
+              AND coalesce(b.status,'') <> 'expired'`, p)).rows[0].n;
+      }
+      outcomes.push({ label: 'Rental requests received', count: n });
+    }
 
     const dom = await client.query(
       `SELECT custom_domain FROM store_domain_config WHERE store_id = $1 AND dns_status = 'verified' AND custom_domain IS NOT NULL LIMIT 1`, [storeId]);
@@ -232,7 +278,8 @@ async function getVisitorReport(req, res) {
       },
       devices: breakdown.device, browsers: breakdown.browser, systems: breakdown.os, sources: breakdown.source,
       campaigns, daily: series, pages, products,
-      funnel: { sessions: f.sessions, product: f.product, cart: f.cart, checkout: f.checkout, orders },
+      storeType: type, noun: journey.noun,
+      journey: { sessions: stageTotal, steps, outcomes },
       storeUrl, retentionDays: RETENTION_DAYS,
     };
     cacheSet(ck, data);
