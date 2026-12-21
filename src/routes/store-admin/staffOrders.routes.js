@@ -73,12 +73,18 @@ router.post('/customer-session', async (req, res) => {
 // Returning customer lookup. Staff type the customer's mobile number and get back what that
 // customer bought or booked here before, so the order can be repeated in a few taps.
 // Only item details are returned (no address, payment or order totals). An outlet login only
-// sees orders of its own outlet. GET /customer-history?mobile=9876543210
+// sees orders of its own outlet.
+//   GET /customer-history?mobile=9876543210        -> that customer's earlier items
+//   GET /customer-history?q=anit                   -> customers whose name contains "anit" (name + last 4 digits only)
+//   GET /customer-history?name=Anita Rao&tail=3210 -> that customer's earlier items (tail = last 4 digits, empty = no mobile shared)
 router.get('/customer-history', async (req, res) => {
     try {
         const sa = req.storeAdmin;
         const mobile = cleanMobile(req.query.mobile);
-        if (!mobile) return res.status(400).json({ success: false, error: 'Enter a valid 10-digit mobile number' });
+        const q = String(req.query.q || '').trim().slice(0, 60);
+        const nameExact = String(req.query.name || '').trim().slice(0, 80);
+        const tail = String(req.query.tail || '').replace(/\D/g, '').slice(0, 4);
+        if (!mobile && q.length < 2 && !nameExact) return res.status(400).json({ success: false, error: 'Type at least 2 letters of the name, or a 10-digit mobile number' });
         const pool = require('../../config/database');
         const sr = await pool.query(
             `SELECT id FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`,
@@ -87,18 +93,49 @@ router.get('/customer-history', async (req, res) => {
         if (!sr.rows.length) return res.status(404).json({ success: false, error: 'Store not found' });
         const storeId = sr.rows[0].id;
         const outlet = sa.branch_id ? String(sa.branch_id) : null;
+        const PHONE = `COALESCE(NULLIF(customer_phone, ''), NULLIF(dine_in_customer_mobile, ''), '')`;
 
-        const r = await pool.query(
-            `SELECT customer_name, items, created_at
-               FROM orders
-              WHERE store_id = $1
-                AND (customer_phone = $2 OR dine_in_customer_mobile = $2)
-                AND status NOT IN ('cancelled', 'rejected', 'returned', 'no_show')
-                AND ($3::text IS NULL OR branch_id::text = $3)
-              ORDER BY created_at DESC
-              LIMIT 30`,
-            [storeId, mobile, outlet]
-        );
+        // Name search: list the matching customers so staff pick the right one (same first name can be two people).
+        if (!mobile && !nameExact) {
+            const like = '%' + q.replace(/[\\%_]/g, (m) => '\\' + m) + '%';
+            const c = await pool.query(
+                `SELECT MAX(customer_name) AS name, RIGHT(${PHONE}, 4) AS tail, COUNT(*)::int AS orders, MAX(created_at) AS last_on
+                   FROM orders
+                  WHERE store_id = $1
+                    AND customer_name ILIKE $2
+                    AND customer_name <> 'Walk-in customer'
+                    AND status NOT IN ('cancelled', 'rejected', 'returned', 'no_show')
+                    AND ($3::text IS NULL OR branch_id::text = $3)
+                  GROUP BY LOWER(TRIM(customer_name)), RIGHT(${PHONE}, 4)
+                  ORDER BY MAX(created_at) DESC
+                  LIMIT 8`,
+                [storeId, like, outlet]
+            );
+            return res.json({ success: true, data: { customers: c.rows.map((x) => ({ name: x.name, tail: x.tail || '', orders: x.orders, lastOn: x.last_on })) } });
+        }
+
+        const r = mobile
+            ? await pool.query(
+                `SELECT customer_name, items, created_at
+                   FROM orders
+                  WHERE store_id = $1
+                    AND (customer_phone = $2 OR dine_in_customer_mobile = $2)
+                    AND status NOT IN ('cancelled', 'rejected', 'returned', 'no_show')
+                    AND ($3::text IS NULL OR branch_id::text = $3)
+                  ORDER BY created_at DESC
+                  LIMIT 30`,
+                [storeId, mobile, outlet])
+            : await pool.query(
+                `SELECT customer_name, items, created_at
+                   FROM orders
+                  WHERE store_id = $1
+                    AND LOWER(TRIM(customer_name)) = LOWER($2)
+                    AND RIGHT(${PHONE}, 4) = $4
+                    AND status NOT IN ('cancelled', 'rejected', 'returned', 'no_show')
+                    AND ($3::text IS NULL OR branch_id::text = $3)
+                  ORDER BY created_at DESC
+                  LIMIT 30`,
+                [storeId, nameExact, outlet, tail]);
 
         const seen = new Map();
         let name = null;
@@ -112,7 +149,7 @@ router.get('/customer-history', async (req, res) => {
                 if (prev) { prev.times += 1; continue; }
                 seen.set(key, {
                     productId: it.productId,
-                    productName: String(it.productName || '').slice(0, 120),
+                    productName: String(it.productName || it.name || it.product_name || '').slice(0, 120),
                     variationId: it.variationId ?? null,
                     sizeId: it.sizeId ?? null,
                     variationName: it.variationName || '',
