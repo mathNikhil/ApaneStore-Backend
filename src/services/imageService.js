@@ -17,13 +17,13 @@ class ImageService {
         // the original extension here previously saved JPEG-encoded bytes
         // under a .png filename, causing express.static to send the wrong
         // Content-Type header (image/png for actual JPEG data).
-        const outputExtension = imageType === 'LOGO' ? '.png' : '.jpg';
+        const outputExtension = (imageType === 'LOGO' || imageType === 'FAVICON') ? '.png' : '.jpg';
         // STAFF_PHOTO uses .jpg like all non-logo types
         const uniqueFilename = `${imageType.toLowerCase()}_${timestamp}${outputExtension}`;
         
         // Build storage path
         let folderPath;
-        if (imageType === 'LOGO' || imageType === 'HERO') {
+        if (imageType === 'LOGO' || imageType === 'HERO' || imageType === 'FAVICON') {
             folderPath = `tenants/${tenantId}/stores/${storeId}/branding`;
         } else if (imageType === 'PRODUCT_MAIN' || imageType === 'PRODUCT_GALLERY') {
             if (!referenceId) {

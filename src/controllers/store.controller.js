@@ -17,6 +17,7 @@ class StoreController {
                 storeName,
                 tagline,
                 logoUrl,
+                faviconUrl,
                 bannerUrl,
                 brandColors,
                 fonts,
@@ -70,7 +71,7 @@ class StoreController {
             const storeId = crypto.randomBytes(5).toString('hex').toUpperCase().slice(0, 10);
 
             const config = {
-                brand: { storeName, tagline, logoUrl, bannerUrl, brandColors, fonts, baseFontSize },
+                brand: { storeName, tagline, logoUrl, faviconUrl: faviconUrl || null, bannerUrl, brandColors, fonts, baseFontSize },
                 products: { categories, banner: productBanner, enableImageZoom, enableProductSearch, categoryImageShape, categoryImageSize, showCategories: showCategories !== false, listingLayout: LISTING_LAYOUTS.includes(listingLayout) ? listingLayout : 'classic', autoSlideProductImages, addToCartLabel },
                 cart: cartSettings,
                 payment: paymentSettings,
@@ -120,6 +121,7 @@ class StoreController {
                 storeName,
                 tagline,
                 logoUrl,
+                faviconUrl,
                 bannerUrl,
                 brandColors,
                 fonts,
@@ -261,6 +263,7 @@ class StoreController {
                     storeName: finalStoreName,
                     tagline: tagline !== undefined ? tagline : existingBrand.tagline,
                     logoUrl: logoUrl !== undefined ? logoUrl : existingBrand.logoUrl,
+                    faviconUrl: faviconUrl !== undefined ? faviconUrl : existingBrand.faviconUrl,
                     bannerUrl: bannerUrl !== undefined ? bannerUrl : existingBrand.bannerUrl,
                     brandColors: brandColors !== undefined ? brandColors : existingBrand.brandColors,
                     fonts: fonts !== undefined ? fonts : existingBrand.fonts,

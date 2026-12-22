@@ -24,6 +24,15 @@ router.post(
 );
 
 router.post(
+    '/:tenantId/:storeId/images/favicon',
+    uploadSingle('image'),
+    handleMulterError,
+    (req, res, next) => { req.imageType = 'FAVICON'; next(); },
+    validateSingleImage,
+    ImageController.uploadImage
+);
+
+router.post(
     '/:tenantId/:storeId/images/hero',
     uploadSingle('image'),
     handleMulterError,

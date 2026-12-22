@@ -17,12 +17,14 @@ async function processImage(buffer, imageType) {
         // Use per-type quality when set (e.g. STAFF_PHOTO: 55 → ~5KB output).
         // All other types fall back to the default of 90.
         const webpQuality = processing.quality ?? 90;
-        return await sharp(buffer)
+        const pipeline = sharp(buffer)
             .rotate()
-            .resize(processing.width, processing.height, { fit: processing.fit || 'cover', position: 'center' })
-            .webp({ quality: webpQuality, effort: 6 })
-            .withMetadata(false)
-            .toBuffer();
+            .resize(processing.width, processing.height, { fit: processing.fit || 'cover', position: 'center' });
+        // Favicons stay real PNG; every other image type becomes WebP as before.
+        const encoded = processing.format === 'png'
+            ? pipeline.png({ compressionLevel: 9 })
+            : pipeline.webp({ quality: webpQuality, effort: 6 });
+        return await encoded.withMetadata(false).toBuffer();
     } catch (error) {
         console.error('Sharp processing error:', error);
         throw new Error('Failed to process image. Please try a different file.');

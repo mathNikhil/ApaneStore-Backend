@@ -7,6 +7,16 @@ const IMAGE_REQUIREMENTS = {
         },
         processing: { width: 200, height: 200, fit: 'cover' }
     },
+    FAVICON: {
+        // The small icon in the browser tab. Square works best; we crop to the centre and keep a real PNG
+        // (browsers and Google read tab icons more reliably from PNG than from WebP).
+        display: { hint: 'Square image, at least 192×192px • Max 1MB • PNG/JPG' },
+        validation: {
+            maxSize: 1 * 1024 * 1024,
+            allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+        },
+        processing: { width: 192, height: 192, fit: 'cover', format: 'png' }
+    },
     HERO: {
         display: { hint: 'Any ratio • Max 3MB • JPG/PNG' },
         validation: {

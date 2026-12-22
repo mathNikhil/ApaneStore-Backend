@@ -269,6 +269,8 @@ router.get('/meta', async (req, res) => {
         const seoKeywords = sanitize(profile.seoKeywords || '');
         const logoUrl = httpsUrl(brand.logoUrl) || httpsUrl(profile.logoUrl);
         const ogImage = logoUrl || 'https://aapnaestore.com/og-default.png';
+        // Tab icon: the store's own favicon, else its logo, else the AapnaEstore icon.
+        const faviconHref = httpsUrl(brand.faviconUrl) || logoUrl || 'https://aapnaestore.com/favicon.png';
         const baseUrl = `https://${store.primary_host || host}`;
 
         // Which page is this? The Worker/nginx must pass the original path as
@@ -384,9 +386,12 @@ router.get('/meta', async (req, res) => {
         let html = fs.readFileSync(indexPath, 'utf8');
         html = html.replace(/<meta\s+(?:name|property)="(?:description|keywords|og:[^"]*|twitter:[^"]*|robots)"[^>]*>\s*/gi, '');
         html = html.replace(/<link\s+rel="canonical"[^>]*>\s*/gi, '');
+        html = html.replace(/<link\s+rel="(?:shortcut icon|icon|apple-touch-icon)"[^>]*>\s*/gi, '');
 
         const metaTags = `
     <title>${pageTitle}</title>
+    <link rel="icon" href="${escHtml(faviconHref)}">
+    <link rel="apple-touch-icon" href="${escHtml(faviconHref)}">
     <meta name="description" content="${pageDesc}">
     ${seoKeywords ? `<meta name="keywords" content="${seoKeywords}">` : ''}
     ${robotsMeta}
