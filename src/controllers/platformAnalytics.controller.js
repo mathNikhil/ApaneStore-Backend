@@ -445,7 +445,11 @@ async function createTaggedLink(req, res) {
   }
 }
 
-// GET /api/admin/analytics/tagged-links  (super admin — list with visits/signups per link)
+// GET /api/admin/analytics/tagged-links  (super admin — list with unique/repeat visits per link)
+// Unique visits = distinct visitors (same vhash as the Home/About Us dedup below), repeat visits =
+// the extra visits on top of that — someone coming back through the same link more than once.
+// Dropped "Signups" here: it only ever counts same-browser click-to-signup, which is a real limit on
+// how much it can show, where visit volume and repeat-visit rate read as the more honest signal.
 async function getTaggedLinksReport(req, res) {
   try {
     await ensurePlatformTables(pool);
@@ -456,14 +460,18 @@ async function getTaggedLinksReport(req, res) {
     const { rows } = await pool.query(
       `SELECT l.slug, l.platform, l.role, l.name, l.destination, l.created_at,
               COUNT(e.id) FILTER (WHERE e.created_at::date BETWEEN $1 AND $2)::int AS visits,
-              COUNT(e.id) FILTER (WHERE e.signup AND e.created_at::date BETWEEN $1 AND $2)::int AS signups
+              COUNT(DISTINCT e.vhash) FILTER (WHERE e.created_at::date BETWEEN $1 AND $2)::int AS unique_visits
        FROM tagged_links l
        LEFT JOIN marketing_events e ON e.campaign = l.slug
        GROUP BY l.slug, l.platform, l.role, l.name, l.destination, l.created_at
        ORDER BY l.created_at DESC`,
       [r.from, r.to]
     );
-    const links = rows.map((x) => ({ ...x, link: `https://aapnaestore.com/r/${x.slug}` }));
+    const links = rows.map((x) => ({
+      ...x,
+      repeat_visits: Math.max(0, x.visits - x.unique_visits),
+      link: `https://aapnaestore.com/r/${x.slug}`,
+    }));
     res.json({ success: true, data: { range: r.range, from: r.from, to: r.to, links } });
   } catch (e) {
     console.error('getTaggedLinksReport error:', e.message);
