@@ -102,6 +102,11 @@ const runColumnMigrations = async () => {
         `ALTER TABLE stores ADD COLUMN IF NOT EXISTS hosting_details JSONB DEFAULT '{}'`,
         `ALTER TABLE stores ADD COLUMN IF NOT EXISTS last_deployed_at TIMESTAMP`,
         `ALTER TABLE stores ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
+        // The Clarity connect/disconnect routes (storeInfo.routes.js, public.controller.js) read and
+        // write this column, but no migration ever added it — every store-info request has been
+        // throwing "column does not exist" and 500ing since that feature shipped. Not related to
+        // anything from today's session; found while chasing an unrelated CORS report in the logs.
+        `ALTER TABLE stores ADD COLUMN IF NOT EXISTS clarity_project_id VARCHAR(50)`,
         `CREATE TABLE IF NOT EXISTS store_permissions (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             store_id UUID REFERENCES stores(id) ON DELETE CASCADE,
