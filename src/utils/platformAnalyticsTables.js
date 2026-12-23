@@ -37,31 +37,45 @@ const STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_builder_events_time ON builder_events (created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_builder_events_tenant ON builder_events (tenant_id, store_id, step)`,
 
-  // builder_button_catalog : every button the builder has ever noticed, auto-discovered just by
-  //                          existing (no click data) — this is the list the owner picks from.
-  // builder_button_config  : which of those buttons the owner has switched tracking ON for.
-  // builder_button_events  : click / dead_click / rage_click rows — ONLY written for a button
-  //                          that is enabled in builder_button_config at the time of the click.
+  // builder_button_catalog : every button/toggle the app knows about — seeded upfront with the full,
+  //                          hand-audited list (so the owner can browse and pick before anyone has
+  //                          ever clicked anything), and kept current by auto-discovery on real clicks.
+  //                          A row belongs to either a builder step (step = 1..8) or a non-builder
+  //                          page (page_key = 'login' | 'aboutus' | 'onboarding' | 'dashboard' | ...).
+  // builder_button_config  : which of those the owner has switched tracking ON for, and for how long —
+  //                          start_at/end_at define the tracking WINDOW; outside it, clicks are seen
+  //                          (sendSeen always fires) but not persisted. NULL means "no bound that side".
+  // builder_button_events  : click / dead_click / rage_click rows — only written while the button's
+  //                          config is enabled AND now() falls inside its start_at/end_at window.
+  //                          tenant_id is NULL for the handful of buttons that exist before anyone is
+  //                          logged in (the Login page itself, and "Login / Sign Up" on About Us).
   `CREATE TABLE IF NOT EXISTS builder_button_catalog (
       button_key   TEXT PRIMARY KEY,
       step         INTEGER,
+      page_key     TEXT,
       label        TEXT,
       first_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
       last_seen    TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE builder_button_catalog ADD COLUMN IF NOT EXISTS page_key TEXT`,
   `CREATE TABLE IF NOT EXISTS builder_button_config (
       button_key   TEXT PRIMARY KEY REFERENCES builder_button_catalog(button_key) ON DELETE CASCADE,
       enabled      BOOLEAN NOT NULL DEFAULT false,
+      start_at     TIMESTAMPTZ,
+      end_at       TIMESTAMPTZ,
       updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE builder_button_config ADD COLUMN IF NOT EXISTS start_at TIMESTAMPTZ`,
+  `ALTER TABLE builder_button_config ADD COLUMN IF NOT EXISTS end_at TIMESTAMPTZ`,
   `CREATE TABLE IF NOT EXISTS builder_button_events (
       id           BIGSERIAL PRIMARY KEY,
       created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
       button_key   TEXT NOT NULL,
-      tenant_id    INTEGER NOT NULL,
+      tenant_id    INTEGER,
       store_id     INTEGER,
       kind         TEXT NOT NULL
   )`,
+  `ALTER TABLE builder_button_events ALTER COLUMN tenant_id DROP NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_builder_button_events_key_time ON builder_button_events (button_key, created_at)`,
 
   // tagged_links : one row per influencer/ad/post link the owner created (e.g. aapnaestore.com/r/riya).
@@ -78,10 +92,15 @@ const STATEMENTS = [
   )`,
 ];
 
+const { seedButtonCatalog } = require('./builderButtonSeed');
+
 let ready = null;
 function ensurePlatformTables(pool) {
   if (!ready) {
-    ready = (async () => { for (const s of STATEMENTS) await pool.query(s); })().catch((e) => { ready = null; throw e; });
+    ready = (async () => {
+      for (const s of STATEMENTS) await pool.query(s);
+      await seedButtonCatalog(pool);
+    })().catch((e) => { ready = null; throw e; });
   }
   return ready;
 }

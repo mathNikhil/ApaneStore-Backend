@@ -187,9 +187,12 @@ async function getBuilderFunnelReport(req, res) {
 const BUTTON_KEY_RE = /^[A-Za-z0-9_:.\-]{1,120}$/;
 const BUTTON_KINDS = new Set(['click', 'dead_click', 'rage_click']);
 
+const PAGE_KEY_RE = /^[a-z0-9-]{2,40}$/;
+
 // ─── POST /api/builder/analytics/button-seen  (authenticated — passive discovery, no behaviour data) ──
 // Called once per button key per page, regardless of whether tracking is enabled for it. This is how
-// the owner gets a pick-list of real button names without anything being tracked yet.
+// the owner gets a pick-list of real button names without anything being tracked yet. Most of the catalog
+// is already pre-seeded (see builderButtonSeed.js); this just catches anything the seed missed.
 async function seeButton(req, res) {
   res.status(204).end();
   try {
@@ -198,19 +201,31 @@ async function seeButton(req, res) {
     const key = str(b.key, 120);
     if (!BUTTON_KEY_RE.test(key)) return;
     const step = Number.isFinite(Number(b.step)) ? Math.floor(Number(b.step)) : null;
+    const pageKey = PAGE_KEY_RE.test(str(b.page, 40)) ? str(b.page, 40) : null;
     const label = str(b.label, 160);
     await ensurePlatformTables(pool);
     await pool.query(
-      `INSERT INTO builder_button_catalog (button_key, step, label)
-       VALUES ($1,$2,$3)
-       ON CONFLICT (button_key) DO UPDATE SET last_seen = now(), step = EXCLUDED.step, label = EXCLUDED.label`,
-      [key, step, label]
+      `INSERT INTO builder_button_catalog (button_key, step, page_key, label)
+       VALUES ($1,$2,$3,$4)
+       ON CONFLICT (button_key) DO UPDATE SET last_seen = now(),
+         step = COALESCE(builder_button_catalog.step, EXCLUDED.step),
+         page_key = COALESCE(builder_button_catalog.page_key, EXCLUDED.page_key),
+         label = COALESCE(NULLIF(builder_button_catalog.label, ''), EXCLUDED.label)`,
+      [key, step, pageKey, label]
     );
-  } catch (e) { /* analytics must never break the builder */ }
+  } catch (e) { /* analytics must never break the page */ }
+}
+
+function withinWindow(cfg) {
+  const now = Date.now();
+  if (cfg.start_at && now < new Date(cfg.start_at).getTime()) return false;
+  if (cfg.end_at && now > new Date(cfg.end_at).getTime()) return false;
+  return true;
 }
 
 // ─── POST /api/builder/analytics/button-event  (authenticated) ────────────────────────────────────
-// Only persisted when the owner has switched tracking ON for this exact button in Super Admin.
+// Only persisted when the owner has switched tracking ON for this exact button in Super Admin AND the
+// click falls inside that button's scheduled start_at/end_at window (either may be unset = no bound).
 async function trackButtonEvent(req, res) {
   res.status(204).end();
   try {
@@ -223,13 +238,56 @@ async function trackButtonEvent(req, res) {
     if (!BUTTON_KINDS.has(kind)) return;
     const storeId = Number.isFinite(Number(b.storeId)) ? Math.floor(Number(b.storeId)) : null;
     await ensurePlatformTables(pool);
-    const { rows } = await pool.query(`SELECT enabled FROM builder_button_config WHERE button_key=$1`, [key]);
-    if (!rows.length || !rows[0].enabled) return; // not switched on — never persisted
+    const { rows } = await pool.query(`SELECT enabled, start_at, end_at FROM builder_button_config WHERE button_key=$1`, [key]);
+    if (!rows.length || !rows[0].enabled || !withinWindow(rows[0])) return; // not switched on, or outside its window
     await pool.query(
       `INSERT INTO builder_button_events (button_key, tenant_id, store_id, kind) VALUES ($1,$2,$3,$4)`,
       [key, tenantId, storeId, kind]
     );
-  } catch (e) { /* never break the builder */ }
+  } catch (e) { /* never break the page */ }
+}
+
+// ─── Public (unauthenticated) click tracking — the handful of buttons that exist before anyone is
+// logged in: the Login page itself, and "Login / Sign Up" on About Us when the visitor isn't signed in.
+// Same catalog/config/events tables as the builder, just no tenantId (column is nullable for this).
+async function seeButtonPublic(req, res) {
+  res.status(204).end();
+  try {
+    const b = req.body && typeof req.body === 'object' ? req.body : null;
+    if (!b) return;
+    const key = str(b.key, 120);
+    if (!BUTTON_KEY_RE.test(key)) return;
+    const pageKey = PAGE_KEY_RE.test(str(b.page, 40)) ? str(b.page, 40) : null;
+    const label = str(b.label, 160);
+    await ensurePlatformTables(pool);
+    await pool.query(
+      `INSERT INTO builder_button_catalog (button_key, page_key, label)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (button_key) DO UPDATE SET last_seen = now(),
+         page_key = COALESCE(builder_button_catalog.page_key, EXCLUDED.page_key),
+         label = COALESCE(NULLIF(builder_button_catalog.label, ''), EXCLUDED.label)`,
+      [key, pageKey, label]
+    );
+  } catch (e) { /* analytics must never break the page */ }
+}
+
+async function trackButtonEventPublic(req, res) {
+  res.status(204).end();
+  try {
+    const b = req.body && typeof req.body === 'object' ? req.body : null;
+    if (!b) return;
+    const key = str(b.key, 120);
+    if (!BUTTON_KEY_RE.test(key)) return;
+    const kind = str(b.kind, 20);
+    if (!BUTTON_KINDS.has(kind)) return;
+    await ensurePlatformTables(pool);
+    const { rows } = await pool.query(`SELECT enabled, start_at, end_at FROM builder_button_config WHERE button_key=$1`, [key]);
+    if (!rows.length || !rows[0].enabled || !withinWindow(rows[0])) return;
+    await pool.query(
+      `INSERT INTO builder_button_events (button_key, tenant_id, store_id, kind) VALUES ($1,NULL,NULL,$2)`,
+      [key, kind]
+    );
+  } catch (e) { /* never break the page */ }
 }
 
 // ─── GET /api/admin/analytics/button-catalog  (super admin) ────────────────────────────────────────
@@ -237,9 +295,10 @@ async function getButtonCatalog(req, res) {
   try {
     await ensurePlatformTables(pool);
     const { rows } = await pool.query(
-      `SELECT c.button_key, c.step, c.label, c.first_seen, c.last_seen, COALESCE(g.enabled,false) AS enabled
+      `SELECT c.button_key, c.step, c.page_key, c.label, c.first_seen, c.last_seen,
+              COALESCE(g.enabled,false) AS enabled, g.start_at, g.end_at
        FROM builder_button_catalog c LEFT JOIN builder_button_config g ON g.button_key = c.button_key
-       ORDER BY c.step NULLS LAST, c.last_seen DESC`
+       ORDER BY c.page_key NULLS LAST, c.step NULLS LAST, c.last_seen DESC`
     );
     res.json({ success: true, data: rows });
   } catch (e) {
@@ -248,19 +307,31 @@ async function getButtonCatalog(req, res) {
   }
 }
 
+function parseDate(v) {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? undefined : d; // undefined = invalid (vs null = not provided)
+}
+
 // ─── POST /api/admin/analytics/button-config  (super admin) ────────────────────────────────────────
+// start_at / end_at define the tracking WINDOW (either or both may be omitted — null means "no bound
+// that side"). Clicks outside the window are still "seen" but never persisted (see trackButtonEvent).
 async function setButtonConfig(req, res) {
   try {
     const key = str(req.body?.key, 120);
     const enabled = !!req.body?.enabled;
     if (!BUTTON_KEY_RE.test(key)) return res.status(400).json({ success: false, error: 'Unknown button.' });
+    const startAt = parseDate(req.body?.startAt);
+    const endAt = parseDate(req.body?.endAt);
+    if (startAt === undefined || endAt === undefined) return res.status(400).json({ success: false, error: 'That date/time is not valid.' });
+    if (startAt && endAt && startAt > endAt) return res.status(400).json({ success: false, error: 'The end date/time is before the start.' });
     await ensurePlatformTables(pool);
     const { rows } = await pool.query(`SELECT 1 FROM builder_button_catalog WHERE button_key=$1`, [key]);
     if (!rows.length) return res.status(404).json({ success: false, error: 'This button has not been seen yet.' });
     await pool.query(
-      `INSERT INTO builder_button_config (button_key, enabled) VALUES ($1,$2)
-       ON CONFLICT (button_key) DO UPDATE SET enabled=$2, updated_at=now()`,
-      [key, enabled]
+      `INSERT INTO builder_button_config (button_key, enabled, start_at, end_at) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (button_key) DO UPDATE SET enabled=$2, start_at=$3, end_at=$4, updated_at=now()`,
+      [key, enabled, startAt, endAt]
     );
     res.json({ success: true });
   } catch (e) {
@@ -278,7 +349,7 @@ async function getButtonReport(req, res) {
     if (r.error) return res.status(400).json({ success: false, error: r.error });
 
     const { rows } = await pool.query(
-      `SELECT c.button_key, c.step, c.label,
+      `SELECT c.button_key, c.step, c.page_key, c.label,
               COUNT(*) FILTER (WHERE e.kind='click')::int      AS clicks,
               COUNT(*) FILTER (WHERE e.kind='dead_click')::int AS dead_clicks,
               COUNT(*) FILTER (WHERE e.kind='rage_click')::int AS rage_clicks,
@@ -287,8 +358,8 @@ async function getButtonReport(req, res) {
        JOIN builder_button_catalog c ON c.button_key = g.button_key
        LEFT JOIN builder_button_events e ON e.button_key = g.button_key AND e.created_at::date BETWEEN $1 AND $2
        WHERE g.enabled = true
-       GROUP BY c.button_key, c.step, c.label
-       ORDER BY c.step NULLS LAST, clicks DESC`,
+       GROUP BY c.button_key, c.step, c.page_key, c.label
+       ORDER BY c.page_key NULLS LAST, c.step NULLS LAST, clicks DESC`,
       [r.from, r.to]
     );
 
@@ -402,6 +473,7 @@ async function getTaggedLinksReport(req, res) {
 
 module.exports = {
   collectMarketing, collectBuilderStep, getMarketingReport, getBuilderFunnelReport,
-  seeButton, trackButtonEvent, getButtonCatalog, setButtonConfig, getButtonReport,
+  seeButton, trackButtonEvent, seeButtonPublic, trackButtonEventPublic,
+  getButtonCatalog, setButtonConfig, getButtonReport,
   resolveTaggedLink, createTaggedLink, getTaggedLinksReport,
 };
