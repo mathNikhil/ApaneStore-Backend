@@ -35,6 +35,21 @@ const STATEMENTS = [
       page_seconds BIGINT NOT NULL DEFAULT 0,
       PRIMARY KEY (store_id, day)
   )`,
+  // A store owner's own "Create link" entries, so a freshly made link lists immediately with 0/0
+  // visits instead of waiting for its first click to even appear — same model as the platform-level
+  // tagged_links table, just scoped to one store with no redirect slug (the link points straight at
+  // the store's own domain with UTM params attached, nothing to resolve server-side).
+  `CREATE TABLE IF NOT EXISTS store_tagged_links (
+      id         BIGSERIAL PRIMARY KEY,
+      store_id   INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+      name       TEXT NOT NULL,
+      slug       TEXT NOT NULL,
+      source     TEXT NOT NULL,
+      medium     TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (store_id, slug, source, medium)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_store_tagged_links_store ON store_tagged_links (store_id, created_at DESC)`,
 ];
 
 let ready = null;

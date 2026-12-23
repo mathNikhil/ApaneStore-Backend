@@ -132,6 +132,14 @@ const cache = new Map();
 const TTL_MS = 60 * 1000;
 const cacheGet = (k) => { const e = cache.get(k); if (e && e.exp > Date.now()) return e.val; cache.delete(k); return null; };
 const cacheSet = (k, val) => { if (cache.size > 200) cache.delete(cache.keys().next().value); cache.set(k, { val, exp: Date.now() + TTL_MS }); };
+// Creating a link should show up right away, not after waiting out the report cache's own TTL.
+const cacheBustStore = (storeId) => { for (const k of cache.keys()) if (k.startsWith(`${storeId}|`)) cache.delete(k); };
+
+// Same vocabulary as the "Influencers, ads and posts" link builder on the Performance page — kept
+// here too so a bad request can't write junk into source/medium that would never match real traffic.
+const WHERE_RAW = ['instagram', 'facebook', 'whatsapp', 'youtube', 'x (twitter)', 'telegram', 'other'];
+const KIND_RAW = ['influencer', 'ad', 'post', 'bio', 'message'];
+const slugify = (s) => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 50);
 
 const WINDOW = `store_id = $1
   AND created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
@@ -186,12 +194,24 @@ async function getVisitorReport(req, res) {
       breakdown[key] = r.rows.map((x) => ({ name: x.k, visits: x.n }));
     }
 
+    // Only links made with "+ Create link" are listed — same model as the platform-level Influencers
+    // table. LEFT JOIN so a link with zero clicks still shows (0/0), instead of only appearing once
+    // someone's actually used it. The date-range filter has to live in the ON clause, not a WHERE
+    // after the join, or a link with no events in range would get dropped by the join itself.
     const campaigns = (await client.query(
-      `SELECT source, medium, campaign, count(*)::int AS n, count(DISTINCT vhash)::int AS uniq FROM visitor_events
-        WHERE ${WINDOW} AND kind='landing' AND (campaign IS NOT NULL OR (medium IS NOT NULL AND medium <> 'referral'))
-        GROUP BY 1,2,3 ORDER BY n DESC LIMIT 40`, p)).rows
+      `SELECT l.name, l.slug, l.source, l.medium,
+              count(v.id)::int AS n, count(DISTINCT v.vhash)::int AS uniq
+         FROM store_tagged_links l
+         LEFT JOIN visitor_events v
+           ON v.store_id = l.store_id AND v.kind = 'landing'
+          AND v.campaign = l.slug AND v.source = l.source AND v.medium = l.medium
+          AND v.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+          AND v.created_at <  (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+        WHERE l.store_id = $1
+        GROUP BY l.id, l.name, l.slug, l.source, l.medium, l.created_at
+        ORDER BY l.created_at DESC LIMIT 40`, p)).rows
       .map((x) => ({
-        source: x.source, medium: x.medium, campaign: x.campaign,
+        name: x.name, slug: x.slug, source: x.source, medium: x.medium,
         visits: x.n, uniqueVisits: x.uniq, repeatVisits: Math.max(0, x.n - x.uniq),
       }));
 
@@ -268,6 +288,12 @@ async function getVisitorReport(req, res) {
     const custom = dom.rows[0] && dom.rows[0].custom_domain;
     const storeUrl = custom ? `https://${String(custom).replace(/^https?:\/\//, '').replace(/\/+$/, '')}`
       : (st.rows[0].subdomain ? `https://${st.rows[0].subdomain}.aapnaestore.com` : null);
+    const campaignsWithLinks = campaigns.map((c) => ({
+      ...c,
+      link: storeUrl
+        ? `${storeUrl}/?utm_source=${encodeURIComponent(c.source)}&utm_medium=${encodeURIComponent(c.medium)}&utm_campaign=${encodeURIComponent(c.slug)}`
+        : null,
+    }));
 
     const data = {
       range: { from: range.from, to: range.to, days: range.days, key: rq },
@@ -277,7 +303,7 @@ async function getVisitorReport(req, res) {
         avgSessionSeconds: totals.sessions ? Math.round(Number(totals.secs) / totals.sessions) : 0,
       },
       devices: breakdown.device, browsers: breakdown.browser, systems: breakdown.os, sources: breakdown.source,
-      campaigns, daily: series, pages, products,
+      campaigns: campaignsWithLinks, daily: series, pages, products,
       storeType: type, noun: journey.noun,
       journey: { sessions: stageTotal, steps, outcomes },
       storeUrl, retentionDays: RETENTION_DAYS,
@@ -293,4 +319,41 @@ async function getVisitorReport(req, res) {
   }
 }
 
-module.exports = { collect, getVisitorReport, RETENTION_DAYS };
+// POST /api/store/:storeId/admin/analytics/visitors/tagged-links  (owner only — "+ Create link")
+// Pre-registers a link the same way the platform-level Influencers table does, so it appears in the
+// list with 0/0 immediately instead of waiting for its first real click.
+async function createStoreTaggedLink(req, res) {
+  try {
+    await ensureTables(pool);
+    const sid = String(req.params.storeId);
+    const st = await pool.query(
+      `SELECT id FROM stores WHERE store_id = $1 OR (id::text = $1 AND $1 ~ '^[0-9]+$') LIMIT 1`, [sid]);
+    if (!st.rows.length) return res.status(404).json({ success: false, error: 'Store not found' });
+    const storeId = st.rows[0].id;
+
+    const name = str(req.body && req.body.name, 60).trim();
+    const sourceRaw = str(req.body && req.body.source, 20).trim().toLowerCase();
+    const medium = str(req.body && req.body.medium, 20).trim().toLowerCase();
+    if (!name) return res.status(400).json({ success: false, error: 'Give the link a name first.' });
+    if (!WHERE_RAW.includes(sourceRaw)) return res.status(400).json({ success: false, error: 'Choose where this link will be shared.' });
+    if (!KIND_RAW.includes(medium)) return res.status(400).json({ success: false, error: 'Choose a link type.' });
+
+    const slug = slugify(name);
+    if (!slug) return res.status(400).json({ success: false, error: 'That name has no usable characters.' });
+    const source = slugify(sourceRaw); // same slugging the link itself uses (e.g. "x (twitter)" -> "x-twitter")
+
+    await pool.query(
+      `INSERT INTO store_tagged_links (store_id, name, slug, source, medium)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (store_id, slug, source, medium) DO NOTHING`,
+      [storeId, name, slug, source, medium]
+    );
+    cacheBustStore(storeId);
+    res.json({ success: true, data: { slug, source, medium } });
+  } catch (e) {
+    console.error('[visitor-analytics create-tagged-link]', e.message);
+    res.status(500).json({ success: false, error: 'Could not create that link.' });
+  }
+}
+
+module.exports = { collect, getVisitorReport, createStoreTaggedLink, RETENTION_DAYS };
