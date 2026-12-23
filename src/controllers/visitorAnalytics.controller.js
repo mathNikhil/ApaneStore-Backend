@@ -4,8 +4,10 @@
 //
 // Privacy design:
 //  * Every page load is counted ONCE, anonymously: device, browser, where they came from. No cookie, no ID.
-//    "Unique visitors" use a one-way hash of (store + IP + browser) with a salt that is renewed every day and
-//    only ever lives in memory, so it cannot be turned back into a person and cannot follow anyone across days.
+//    "Unique visitors" use a one-way hash of (store + IP + browser) with a salt that renews every day, so it
+//    cannot be turned back into a person and cannot follow anyone across days. The salt itself is persisted
+//    (see utils/dailySalt.js) — not kept only in memory — so a backend restart mid-day doesn't rotate it and
+//    quietly split one real visitor into two or three "unique" ones.
 //  * Which pages a person looked at, how long, where they left: ONLY after they clicked Accept on the banner.
 //    Those rows carry a random session ID made in their browser, never their name, phone or login.
 //  * IP address and the full referrer address are never saved.
@@ -14,6 +16,7 @@ const pool = require('../config/database');
 const { parseUA } = require('../utils/uaParse');
 const { classifySource } = require('../utils/trafficSource');
 const { ensureTables } = require('../utils/visitorTables');
+const { todaySalt } = require('../utils/dailySalt');
 const { resolveRange } = require('./store-admin/analytics.controller');
 const { normalizeType, getCapabilities } = require('../config/storeTypes');
 
@@ -42,15 +45,8 @@ const JOURNEYS = {
 };
 const LOST = `ARRAY['cancelled','rejected','returned','no_show']`;
 
-// ── daily salt, memory only ─────────────────────────────────────────────
-let saltDay = ''; let salt = '';
-function todaySalt() {
-  const d = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-  if (d !== saltDay) { saltDay = d; salt = crypto.randomBytes(16).toString('hex'); }
-  return salt;
-}
-const vhashOf = (storeId, ip, ua) =>
-  crypto.createHash('sha256').update(`${todaySalt()}|${storeId}|${ip || ''}|${ua || ''}`).digest('hex').slice(0, 16);
+const vhashOf = (salt, storeId, ip, ua) =>
+  crypto.createHash('sha256').update(`${salt}|${storeId}|${ip || ''}|${ua || ''}`).digest('hex').slice(0, 16);
 
 // A reload or second tab within 30 minutes is the same visit.
 const lastLanding = new Map();
@@ -82,7 +78,8 @@ async function collect(req, res) {
     const consented = b.c === 1 || b.c === true;
     const sid = consented && SID_RE.test(str(b.sid, 40)) ? str(b.sid, 40) : null;
     const t = str(b.t, 10);
-    const vhash = vhashOf(store.id, req.ip, req.get('user-agent'));
+    const salt = await todaySalt(pool);
+    const vhash = vhashOf(salt, store.id, req.ip, req.get('user-agent'));
 
     if (t === 'landing') {
       const k = `${store.id}:${vhash}`;

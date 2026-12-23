@@ -5,6 +5,7 @@ const pool = require('../config/database');
 const { parseUA } = require('../utils/uaParse');
 const { classifySource } = require('../utils/trafficSource');
 const { ensurePlatformTables } = require('../utils/platformAnalyticsTables');
+const { todaySalt } = require('../utils/dailySalt');
 const { resolveRange } = require('./store-admin/analytics.controller');
 
 const PAGES = new Set(['home', 'aboutus']);
@@ -12,14 +13,9 @@ const SID_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const STEP_MIN = 1, STEP_MAX = 8;
 
 // Same daily-salt one-way hash scheme as the storefront's visitor analytics — cannot be turned back
-// into a person, cannot follow anyone across days.
-let saltDay = ''; let salt = '';
-function todaySalt() {
-  const d = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-  if (d !== saltDay) { saltDay = d; salt = crypto.randomBytes(16).toString('hex'); }
-  return salt;
-}
-const vhashOf = (ip, ua) => crypto.createHash('sha256').update(`${todaySalt()}|platform|${ip || ''}|${ua || ''}`).digest('hex').slice(0, 16);
+// into a person, cannot follow anyone across days. Salt itself is persisted (see dailySalt.js) so a
+// backend restart mid-day doesn't rotate it.
+const vhashOf = (salt, ip, ua) => crypto.createHash('sha256').update(`${salt}|platform|${ip || ''}|${ua || ''}`).digest('hex').slice(0, 16);
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 
 // ─── POST /api/public/platform-analytics/collect  (marketing pages — home, about us) ───────────────
@@ -48,7 +44,8 @@ async function collectMarketing(req, res) {
     if (!PAGES.has(page)) return;
     const ua = parseUA(req.get('user-agent'));
     if (ua.bot) return;
-    const vhash = vhashOf(req.ip, req.get('user-agent'));
+    const salt = await todaySalt(pool);
+    const vhash = vhashOf(salt, req.ip, req.get('user-agent'));
 
     const { source, medium, campaign } = classifySource({
       referrer: str(b.r, 500),
