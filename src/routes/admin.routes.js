@@ -13,6 +13,7 @@ const AdminPanelController = require('../controllers/Admin/panel.controller');
 const AdminPricingController = require('../controllers/Admin/pricing.controller');
 const InvoiceController = require('../controllers/invoice.controller');
 const PlatformSettingsController = require('../controllers/platformSettings.controller');
+const { getMarketingReport, getBuilderFunnelReport } = require('../controllers/platformAnalytics.controller');
 
 // ✅ Import the admin controller for settings and cleanup
 const adminController = require('../controllers/admin.controller');
@@ -406,6 +407,8 @@ router.get('/payment-gateway', authenticateAdmin, PlatformSettingsController.get
 router.post('/payment-gateway', authenticateAdmin, PlatformSettingsController.savePaymentGatewayConfig);
 
 // Revenue overview
+router.get('/analytics/marketing', authenticateAdmin, getMarketingReport);
+router.get('/analytics/builder-funnel', authenticateAdmin, getBuilderFunnelReport);
 router.get('/revenue', authenticateAdmin, async (req, res) => {
     try {
         const pool = require('../config/database');

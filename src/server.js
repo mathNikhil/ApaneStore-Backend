@@ -630,6 +630,8 @@ app.use('/api/store/:storeId/customers/me', customerProfileRoutes);
 app.use('/api/store/:storeId', require('./routes/customerSocialAuth.routes'));
 // Store's own visitor analytics (storefront sends page loads here; no login)
 app.use('/api/public/analytics', require('./routes/visitorAnalytics.public.routes'));
+app.use('/api/public/platform-analytics', require('./routes/platformAnalytics.public.routes'));
+app.use('/api/builder/analytics', require('./routes/builderAnalytics.routes'));
 app.use('/api/public', publicRoutes);
 app.use('/api/tracking', trackingRoutes);
 
