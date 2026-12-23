@@ -476,6 +476,12 @@ const runColumnMigrations = async () => {
         // customer email anywhere. Would have thrown a SQL error the
         // moment anyone actually searched by email.
         `ALTER TABLE customers ADD COLUMN IF NOT EXISTS email VARCHAR(255)`,
+        // Opt-in per store (Step 5 builder, "Personal Details" — default off). When a tenant turns
+        // it on, these show as optional fields on both checkout flows (dine-in and delivery) and get
+        // saved here, to the customer's own profile, not per-order — so a tenant can later pull a
+        // "birthdays this month" / "anniversaries this month" list for WhatsApp marketing.
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS date_of_birth DATE`,
+        `ALTER TABLE customers ADD COLUMN IF NOT EXISTS date_of_anniversary DATE`,
         // ✅ Real customer address book — replaces what was previously
         // entirely local browser state (a single hardcoded sample address,
         // "Amit Sharma" / Gurgaon, that every customer saw regardless of

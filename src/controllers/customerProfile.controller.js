@@ -1,5 +1,9 @@
 const pool = require('../config/database');
 
+// A plain 'YYYY-MM-DD', or '' / null to clear the field. Anything else (garbage, or something that
+// isn't a date string at all) is rejected rather than silently stored or passed straight to Postgres.
+const isValidDateOrEmpty = (v) => v === undefined || v === null || v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v);
+
 // ✅ Real customer profile + address book — replaces what was previously a
 // hardcoded sample name/email/address shown to every customer regardless
 // of what they actually entered, never sent to the backend at all.
@@ -10,7 +14,12 @@ const CustomerProfileController = {
             const { customerId } = req.customer;
 
             const customerResult = await pool.query(
-                'SELECT id, customer_id, name, email, phone FROM customers WHERE id = $1',
+                // to_char, not the raw date column — avoids the pg driver's DATE parser building a
+                // local-midnight JS Date that can shift a day when it's later JSON-serialized in UTC.
+                `SELECT id, customer_id, name, email, phone,
+                        to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                        to_char(date_of_anniversary, 'YYYY-MM-DD') AS date_of_anniversary
+                 FROM customers WHERE id = $1`,
                 [customerId]
             );
             if (customerResult.rows.length === 0) {
@@ -22,10 +31,13 @@ const CustomerProfileController = {
                 [customerId]
             );
 
+            const { date_of_birth, date_of_anniversary, ...customer } = customerResult.rows[0];
             res.json({
                 success: true,
                 data: {
-                    ...customerResult.rows[0],
+                    ...customer,
+                    dateOfBirth: date_of_birth,
+                    dateOfAnniversary: date_of_anniversary,
                     addresses: addressesResult.rows,
                 },
             });
@@ -35,28 +47,45 @@ const CustomerProfileController = {
         }
     },
 
-    // PATCH /api/store/:storeId/customers/me   body: { name?, email? }
+    // PATCH /api/store/:storeId/customers/me   body: { name?, email?, dateOfBirth?, dateOfAnniversary? }
     updateMe: async (req, res) => {
         try {
             const { customerId } = req.customer;
-            const { name, email } = req.body;
+            const { name, email, dateOfBirth, dateOfAnniversary } = req.body;
 
-            const current = await pool.query('SELECT name, email FROM customers WHERE id = $1', [customerId]);
+            if (!isValidDateOrEmpty(dateOfBirth) || !isValidDateOrEmpty(dateOfAnniversary)) {
+                return res.status(400).json({ success: false, error: 'Dates must be in YYYY-MM-DD format' });
+            }
+
+            const current = await pool.query(
+                `SELECT name, email, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                        to_char(date_of_anniversary, 'YYYY-MM-DD') AS date_of_anniversary
+                 FROM customers WHERE id = $1`,
+                [customerId]
+            );
             if (current.rows.length === 0) {
                 return res.status(404).json({ success: false, error: 'Customer not found' });
             }
 
+            // '' clears the field (NULL); undefined leaves it as-is; anything else is the new value.
+            const resolve = (incoming, existing) => (incoming === '' ? null : (incoming !== undefined ? incoming : existing));
+
             const result = await pool.query(
-                `UPDATE customers SET name = $1, email = $2 WHERE id = $3
-                 RETURNING id, customer_id, name, email, phone`,
+                `UPDATE customers SET name = $1, email = $2, date_of_birth = $3, date_of_anniversary = $4 WHERE id = $5
+                 RETURNING id, customer_id, name, email, phone,
+                           to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                           to_char(date_of_anniversary, 'YYYY-MM-DD') AS date_of_anniversary`,
                 [
                     name !== undefined ? name : current.rows[0].name,
                     email !== undefined ? email : current.rows[0].email,
+                    resolve(dateOfBirth, current.rows[0].date_of_birth),
+                    resolve(dateOfAnniversary, current.rows[0].date_of_anniversary),
                     customerId,
                 ]
             );
 
-            res.json({ success: true, data: result.rows[0] });
+            const { date_of_birth, date_of_anniversary, ...customer } = result.rows[0];
+            res.json({ success: true, data: { ...customer, dateOfBirth: date_of_birth, dateOfAnniversary: date_of_anniversary } });
         } catch (error) {
             console.error('❌ Update customer profile error:', error);
             res.status(500).json({ success: false, error: error.message || 'Failed to update profile' });
