@@ -13,7 +13,7 @@ const AdminPanelController = require('../controllers/Admin/panel.controller');
 const AdminPricingController = require('../controllers/Admin/pricing.controller');
 const InvoiceController = require('../controllers/invoice.controller');
 const PlatformSettingsController = require('../controllers/platformSettings.controller');
-const { getMarketingReport, getBuilderFunnelReport, getButtonCatalog, setButtonConfig, getButtonReport } = require('../controllers/platformAnalytics.controller');
+const { getMarketingReport, getBuilderFunnelReport, getButtonCatalog, setButtonConfig, getButtonReport, createTaggedLink, getTaggedLinksReport } = require('../controllers/platformAnalytics.controller');
 
 // ✅ Import the admin controller for settings and cleanup
 const adminController = require('../controllers/admin.controller');
@@ -412,6 +412,8 @@ router.get('/analytics/builder-funnel', authenticateAdmin, getBuilderFunnelRepor
 router.get('/analytics/button-catalog', authenticateAdmin, getButtonCatalog);
 router.post('/analytics/button-config', authenticateAdmin, setButtonConfig);
 router.get('/analytics/button-report', authenticateAdmin, getButtonReport);
+router.post('/analytics/tagged-links', authenticateAdmin, createTaggedLink);
+router.get('/analytics/tagged-links', authenticateAdmin, getTaggedLinksReport);
 router.get('/revenue', authenticateAdmin, async (req, res) => {
     try {
         const pool = require('../config/database');

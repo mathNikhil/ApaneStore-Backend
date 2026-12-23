@@ -312,7 +312,96 @@ async function getButtonReport(req, res) {
   }
 }
 
+// ─── Tagged links (influencers, ads, posts) ─────────────────────────────────────────────────────────
+// Reuses the marketing_events pipeline above: a tagged link just redirects to the real page with
+// utm_source/medium/campaign attached (campaign = the link's slug), so visits and signups per link
+// come straight out of marketing_events — no separate click-tracking table needed.
+const DESTINATIONS = { home: '/', aboutus: '/profile/aboutus' };
+const PLATFORM_RE = /^[a-z0-9 ()&._-]{2,30}$/i;
+const ROLE_RE = /^(influencer|ad|post)$/;
+const SLUG_RE = /^[a-z0-9-]{2,60}$/;
+
+function slugify(s) {
+  return String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 50);
+}
+
+// GET /api/public/tagged-links/:slug/resolve  — called by the /r/:slug page in the app, not a browser redirect,
+// so it works without any server/nginx changes: the link lands on our own app, which resolves and forwards.
+async function resolveTaggedLink(req, res) {
+  try {
+    await ensurePlatformTables(pool);
+    const slug = str(req.params.slug, 60).toLowerCase();
+    if (!SLUG_RE.test(slug)) return res.status(404).json({ success: false, error: 'Unknown link.' });
+    const { rows } = await pool.query(`SELECT slug, platform, role, destination FROM tagged_links WHERE slug=$1`, [slug]);
+    if (!rows.length) return res.status(404).json({ success: false, error: 'Unknown link.' });
+    const row = rows[0];
+    const path = DESTINATIONS[row.destination] || '/';
+    res.json({ success: true, data: { path, utm: { s: row.platform, m: row.role, c: row.slug } } });
+  } catch (e) {
+    console.error('resolveTaggedLink error:', e.message);
+    res.status(500).json({ success: false, error: 'Could not resolve that link.' });
+  }
+}
+
+// POST /api/admin/analytics/tagged-links  (super admin — create a link)
+async function createTaggedLink(req, res) {
+  try {
+    await ensurePlatformTables(pool);
+    const platform = str(req.body?.platform, 30).trim();
+    const role = str(req.body?.role, 20).trim().toLowerCase();
+    const name = str(req.body?.name, 80).trim();
+    const destination = str(req.body?.destination, 20) === 'aboutus' ? 'aboutus' : 'home';
+    if (!PLATFORM_RE.test(platform)) return res.status(400).json({ success: false, error: 'Pick a platform.' });
+    if (!ROLE_RE.test(role)) return res.status(400).json({ success: false, error: 'Pick influencer, ad, or post.' });
+    if (!name) return res.status(400).json({ success: false, error: 'Give it a name, e.g. riya or diwali-sale.' });
+
+    let base = slugify(name);
+    if (!base) return res.status(400).json({ success: false, error: 'That name has no usable characters.' });
+    let slug = base;
+    for (let i = 2; i <= 50; i++) {
+      const { rows } = await pool.query(`SELECT 1 FROM tagged_links WHERE slug=$1`, [slug]);
+      if (!rows.length) break;
+      slug = `${base}-${i}`;
+    }
+    await pool.query(
+      `INSERT INTO tagged_links (slug, platform, role, name, destination) VALUES ($1,$2,$3,$4,$5)`,
+      [slug, platform, role, name, destination]
+    );
+    res.json({ success: true, data: { slug, link: `https://aapnaestore.com/r/${slug}` } });
+  } catch (e) {
+    console.error('createTaggedLink error:', e.message);
+    res.status(500).json({ success: false, error: 'Could not create that link.' });
+  }
+}
+
+// GET /api/admin/analytics/tagged-links  (super admin — list with visits/signups per link)
+async function getTaggedLinksReport(req, res) {
+  try {
+    await ensurePlatformTables(pool);
+    const todayIST = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    const r = resolveRange(req.query, todayIST);
+    if (r.error) return res.status(400).json({ success: false, error: r.error });
+
+    const { rows } = await pool.query(
+      `SELECT l.slug, l.platform, l.role, l.name, l.destination, l.created_at,
+              COUNT(e.id) FILTER (WHERE e.created_at::date BETWEEN $1 AND $2)::int AS visits,
+              COUNT(e.id) FILTER (WHERE e.signup AND e.created_at::date BETWEEN $1 AND $2)::int AS signups
+       FROM tagged_links l
+       LEFT JOIN marketing_events e ON e.campaign = l.slug
+       GROUP BY l.slug, l.platform, l.role, l.name, l.destination, l.created_at
+       ORDER BY l.created_at DESC`,
+      [r.from, r.to]
+    );
+    const links = rows.map((x) => ({ ...x, link: `https://aapnaestore.com/r/${x.slug}` }));
+    res.json({ success: true, data: { range: r.range, from: r.from, to: r.to, links } });
+  } catch (e) {
+    console.error('getTaggedLinksReport error:', e.message);
+    res.status(500).json({ success: false, error: 'Could not load the link report.' });
+  }
+}
+
 module.exports = {
   collectMarketing, collectBuilderStep, getMarketingReport, getBuilderFunnelReport,
   seeButton, trackButtonEvent, getButtonCatalog, setButtonConfig, getButtonReport,
+  resolveTaggedLink, createTaggedLink, getTaggedLinksReport,
 };

@@ -63,6 +63,19 @@ const STATEMENTS = [
       kind         TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_builder_button_events_key_time ON builder_button_events (button_key, created_at)`,
+
+  // tagged_links : one row per influencer/ad/post link the owner created (e.g. aapnaestore.com/r/riya).
+  //                Visiting it redirects to the real page with utm_source/medium/campaign attached, so it
+  //                is picked up by the SAME marketing_events pipeline above — campaign = slug, so visits
+  //                and signups per link come straight out of marketing_events, no separate click table.
+  `CREATE TABLE IF NOT EXISTS tagged_links (
+      slug           TEXT PRIMARY KEY,
+      platform       TEXT NOT NULL,
+      role           TEXT NOT NULL,
+      name           TEXT NOT NULL,
+      destination    TEXT NOT NULL DEFAULT 'home',
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
 ];
 
 let ready = null;
