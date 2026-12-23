@@ -187,10 +187,13 @@ async function getVisitorReport(req, res) {
     }
 
     const campaigns = (await client.query(
-      `SELECT source, medium, campaign, count(*)::int AS n FROM visitor_events
+      `SELECT source, medium, campaign, count(*)::int AS n, count(DISTINCT vhash)::int AS uniq FROM visitor_events
         WHERE ${WINDOW} AND kind='landing' AND (campaign IS NOT NULL OR (medium IS NOT NULL AND medium <> 'referral'))
         GROUP BY 1,2,3 ORDER BY n DESC LIMIT 40`, p)).rows
-      .map((x) => ({ source: x.source, medium: x.medium, campaign: x.campaign, visits: x.n }));
+      .map((x) => ({
+        source: x.source, medium: x.medium, campaign: x.campaign,
+        visits: x.n, uniqueVisits: x.uniq, repeatVisits: Math.max(0, x.n - x.uniq),
+      }));
 
     const daily = (await client.query(
       `SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS d, count(*)::int AS n
