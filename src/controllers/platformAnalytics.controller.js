@@ -184,4 +184,135 @@ async function getBuilderFunnelReport(req, res) {
   }
 }
 
-module.exports = { collectMarketing, collectBuilderStep, getMarketingReport, getBuilderFunnelReport };
+const BUTTON_KEY_RE = /^[A-Za-z0-9_:.\-]{1,120}$/;
+const BUTTON_KINDS = new Set(['click', 'dead_click', 'rage_click']);
+
+// ─── POST /api/builder/analytics/button-seen  (authenticated — passive discovery, no behaviour data) ──
+// Called once per button key per page, regardless of whether tracking is enabled for it. This is how
+// the owner gets a pick-list of real button names without anything being tracked yet.
+async function seeButton(req, res) {
+  res.status(204).end();
+  try {
+    const b = req.body && typeof req.body === 'object' ? req.body : null;
+    if (!b) return;
+    const key = str(b.key, 120);
+    if (!BUTTON_KEY_RE.test(key)) return;
+    const step = Number.isFinite(Number(b.step)) ? Math.floor(Number(b.step)) : null;
+    const label = str(b.label, 160);
+    await ensurePlatformTables(pool);
+    await pool.query(
+      `INSERT INTO builder_button_catalog (button_key, step, label)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (button_key) DO UPDATE SET last_seen = now(), step = EXCLUDED.step, label = EXCLUDED.label`,
+      [key, step, label]
+    );
+  } catch (e) { /* analytics must never break the builder */ }
+}
+
+// ─── POST /api/builder/analytics/button-event  (authenticated) ────────────────────────────────────
+// Only persisted when the owner has switched tracking ON for this exact button in Super Admin.
+async function trackButtonEvent(req, res) {
+  res.status(204).end();
+  try {
+    const b = req.body && typeof req.body === 'object' ? req.body : null;
+    const tenantId = req.tenantId;
+    if (!b || !tenantId) return;
+    const key = str(b.key, 120);
+    if (!BUTTON_KEY_RE.test(key)) return;
+    const kind = str(b.kind, 20);
+    if (!BUTTON_KINDS.has(kind)) return;
+    const storeId = Number.isFinite(Number(b.storeId)) ? Math.floor(Number(b.storeId)) : null;
+    await ensurePlatformTables(pool);
+    const { rows } = await pool.query(`SELECT enabled FROM builder_button_config WHERE button_key=$1`, [key]);
+    if (!rows.length || !rows[0].enabled) return; // not switched on — never persisted
+    await pool.query(
+      `INSERT INTO builder_button_events (button_key, tenant_id, store_id, kind) VALUES ($1,$2,$3,$4)`,
+      [key, tenantId, storeId, kind]
+    );
+  } catch (e) { /* never break the builder */ }
+}
+
+// ─── GET /api/admin/analytics/button-catalog  (super admin) ────────────────────────────────────────
+async function getButtonCatalog(req, res) {
+  try {
+    await ensurePlatformTables(pool);
+    const { rows } = await pool.query(
+      `SELECT c.button_key, c.step, c.label, c.first_seen, c.last_seen, COALESCE(g.enabled,false) AS enabled
+       FROM builder_button_catalog c LEFT JOIN builder_button_config g ON g.button_key = c.button_key
+       ORDER BY c.step NULLS LAST, c.last_seen DESC`
+    );
+    res.json({ success: true, data: rows });
+  } catch (e) {
+    console.error('getButtonCatalog error:', e.message);
+    res.status(500).json({ success: false, error: 'Could not load the button list.' });
+  }
+}
+
+// ─── POST /api/admin/analytics/button-config  (super admin) ────────────────────────────────────────
+async function setButtonConfig(req, res) {
+  try {
+    const key = str(req.body?.key, 120);
+    const enabled = !!req.body?.enabled;
+    if (!BUTTON_KEY_RE.test(key)) return res.status(400).json({ success: false, error: 'Unknown button.' });
+    await ensurePlatformTables(pool);
+    const { rows } = await pool.query(`SELECT 1 FROM builder_button_catalog WHERE button_key=$1`, [key]);
+    if (!rows.length) return res.status(404).json({ success: false, error: 'This button has not been seen yet.' });
+    await pool.query(
+      `INSERT INTO builder_button_config (button_key, enabled) VALUES ($1,$2)
+       ON CONFLICT (button_key) DO UPDATE SET enabled=$2, updated_at=now()`,
+      [key, enabled]
+    );
+    res.json({ success: true });
+  } catch (e) {
+    console.error('setButtonConfig error:', e.message);
+    res.status(500).json({ success: false, error: 'Could not save that.' });
+  }
+}
+
+// ─── GET /api/admin/analytics/button-report  (super admin) ─────────────────────────────────────────
+async function getButtonReport(req, res) {
+  try {
+    await ensurePlatformTables(pool);
+    const todayIST = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    const r = resolveRange(req.query, todayIST);
+    if (r.error) return res.status(400).json({ success: false, error: r.error });
+
+    const { rows } = await pool.query(
+      `SELECT c.button_key, c.step, c.label,
+              COUNT(*) FILTER (WHERE e.kind='click')::int      AS clicks,
+              COUNT(*) FILTER (WHERE e.kind='dead_click')::int AS dead_clicks,
+              COUNT(*) FILTER (WHERE e.kind='rage_click')::int AS rage_clicks,
+              COUNT(DISTINCT e.tenant_id) FILTER (WHERE e.kind='click')::int AS tenants_clicked
+       FROM builder_button_config g
+       JOIN builder_button_catalog c ON c.button_key = g.button_key
+       LEFT JOIN builder_button_events e ON e.button_key = g.button_key AND e.created_at::date BETWEEN $1 AND $2
+       WHERE g.enabled = true
+       GROUP BY c.button_key, c.step, c.label
+       ORDER BY c.step NULLS LAST, clicks DESC`,
+      [r.from, r.to]
+    );
+
+    // Click rate needs a denominator: how many tenants reached that step at all, in this range.
+    const { rows: stepVisits } = await pool.query(
+      `SELECT step, COUNT(DISTINCT tenant_id)::int AS tenants
+       FROM builder_events WHERE kind='enter' AND created_at::date BETWEEN $1 AND $2 GROUP BY step`,
+      [r.from, r.to]
+    );
+    const visitsByStep = {}; stepVisits.forEach(s => { visitsByStep[s.step] = s.tenants; });
+
+    const buttons = rows.map(b => {
+      const stepTenants = visitsByStep[b.step] || 0;
+      return { ...b, clickRatePct: stepTenants ? Math.round((b.tenants_clicked / stepTenants) * 100) : null };
+    });
+
+    res.json({ success: true, data: { range: r.range, from: r.from, to: r.to, buttons } });
+  } catch (e) {
+    console.error('getButtonReport error:', e.message);
+    res.status(500).json({ success: false, error: 'Could not load the button report.' });
+  }
+}
+
+module.exports = {
+  collectMarketing, collectBuilderStep, getMarketingReport, getBuilderFunnelReport,
+  seeButton, trackButtonEvent, getButtonCatalog, setButtonConfig, getButtonReport,
+};

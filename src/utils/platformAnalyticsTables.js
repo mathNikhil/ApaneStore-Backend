@@ -36,6 +36,33 @@ const STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_builder_events_time ON builder_events (created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_builder_events_tenant ON builder_events (tenant_id, store_id, step)`,
+
+  // builder_button_catalog : every button the builder has ever noticed, auto-discovered just by
+  //                          existing (no click data) — this is the list the owner picks from.
+  // builder_button_config  : which of those buttons the owner has switched tracking ON for.
+  // builder_button_events  : click / dead_click / rage_click rows — ONLY written for a button
+  //                          that is enabled in builder_button_config at the time of the click.
+  `CREATE TABLE IF NOT EXISTS builder_button_catalog (
+      button_key   TEXT PRIMARY KEY,
+      step         INTEGER,
+      label        TEXT,
+      first_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_seen    TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS builder_button_config (
+      button_key   TEXT PRIMARY KEY REFERENCES builder_button_catalog(button_key) ON DELETE CASCADE,
+      enabled      BOOLEAN NOT NULL DEFAULT false,
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS builder_button_events (
+      id           BIGSERIAL PRIMARY KEY,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+      button_key   TEXT NOT NULL,
+      tenant_id    INTEGER NOT NULL,
+      store_id     INTEGER,
+      kind         TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_builder_button_events_key_time ON builder_button_events (button_key, created_at)`,
 ];
 
 let ready = null;
