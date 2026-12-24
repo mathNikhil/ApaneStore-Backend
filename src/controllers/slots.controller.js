@@ -343,6 +343,30 @@ const SlotsController = {
         }
     },
 
+    // POST /api/store/:storeId/slots/hold/:holdId/renew
+    // Silently extends an active hold so a customer still filling the cart
+    // never loses a slot they're actively working with. Fails (404) if the
+    // hold already expired or was released — caller should re-prompt in that case.
+    renewHold: async (req, res) => {
+        try {
+            const { holdId } = req.params;
+            const result = await pool.query(
+                `UPDATE service.slot_holds
+                 SET expires_at = NOW() + INTERVAL '10 minutes'
+                 WHERE id = $1 AND expires_at > NOW()
+                 RETURNING id, expires_at`,
+                [holdId]
+            );
+            if (result.rows.length === 0) {
+                return res.status(409).json({ success: false, error: 'Hold already expired. Please select the slot again.' });
+            }
+            res.json({ success: true, holdId, expiresAt: result.rows[0].expires_at });
+        } catch (error) {
+            console.error('Renew hold error:', error);
+            res.status(500).json({ success: false, error: 'Failed to renew hold' });
+        }
+    },
+
     // DELETE /api/store/:storeId/slots/hold/:holdId
     releaseHold: async (req, res) => {
         try {
