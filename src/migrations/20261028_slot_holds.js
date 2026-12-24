@@ -26,7 +26,7 @@ async function up() {
             booking_date  DATE NOT NULL,
             slot_time     TIME NOT NULL,
             duration_mins INT  NOT NULL DEFAULT 60,
-            expires_at    TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 minutes'),
+            expires_at    TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '10 minutes'),
             created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
